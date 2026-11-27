@@ -44,7 +44,7 @@ export function LoginPage() {
       title="Sign in"
       description="Use the email and password for your ERP account."
       footer={
-        <Link className="text-xs font-semibold text-green-600 hover:text-green-700 underline-offset-4 hover:underline" to="/forgot-password">
+        <Link className="font-medium text-[var(--scheme)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--scheme)]" to="/forgot-password">
           Forgot password?
         </Link>
       }
@@ -73,13 +73,9 @@ export function LoginPage() {
             required
           />
         </div>
-        {error ? <p className="rounded-xl border border-red-100 bg-red-50 p-3 text-xs font-medium text-red-700">{error}</p> : null}
-        <Button
-          type="submit"
-          disabled={pending}
-          className="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-2.5 rounded-xl shadow-sm transition-all"
-        >
-          {pending ? "Signing in…" : "Sign in to ERP"}
+        {error ? <p className="rounded-lg border border-[var(--destructive)]/40 bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)] px-3 py-2 text-sm text-[#fda4af]">{error}</p> : null}
+        <Button type="submit" disabled={pending} className="h-11 w-full">
+          {pending ? "Signing in…" : "Sign in"}
         </Button>
       </form>
     </AuthCard>

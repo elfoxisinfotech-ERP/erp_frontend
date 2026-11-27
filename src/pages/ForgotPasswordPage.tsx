@@ -46,7 +46,7 @@ export function ForgotPasswordPage() {
       title="Reset password"
       description="We will email a link if this address has an account."
       footer={
-        <Link className="text-xs font-semibold text-green-700 hover:text-green-800 underline-offset-4 hover:underline" to="/login">
+        <Link className="font-medium text-[var(--scheme)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--scheme)]" to="/login">
           Back to sign in
         </Link>
       }
@@ -64,20 +64,16 @@ export function ForgotPasswordPage() {
             className="border-gray-200 bg-white"
           />
         </div>
-        {message ? <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-xs font-semibold text-emerald-800">{message}</p> : null}
-        {error ? <p className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-xs font-semibold text-rose-700">{error}</p> : null}
-        <Button
-          type="submit"
-          disabled={pending}
-          className="h-10 rounded-xl bg-green-600 hover:bg-green-700 font-semibold text-white shadow-xs transition-all active:scale-[0.98]"
-        >
+        {message ? <p className="rounded-lg border border-[var(--scheme)]/40 bg-[var(--scheme-soft)] px-3 py-2 text-sm text-[var(--ink)]">{message}</p> : null}
+        {error ? <p className="rounded-lg border border-[var(--destructive)]/40 bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)] px-3 py-2 text-sm text-[#fda4af]">{error}</p> : null}
+        <Button type="submit" disabled={pending} className="h-11 w-full">
           {pending ? "Sending..." : "Send reset link"}
         </Button>
         {sent ? (
           <Button
             type="button"
             variant="outline"
-            className="rounded-xl border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+            className="h-11 w-full border-[var(--line-strong)] bg-transparent text-[var(--ink)] hover:bg-[var(--hover)]"
             disabled={pending}
             onClick={() => void send("/api/auth/resend-reset")}
           >
