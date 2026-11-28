@@ -19,32 +19,32 @@ export const ROLE_THEME: Record<
   { tab: string; idle: string; banner: string; chip: string; title: string }
 > = {
   super_admin: {
-    tab: "border-black bg-violet-700 text-white",
-    idle: "border-violet-700 bg-white text-violet-900 hover:bg-violet-50",
-    banner: "border-black bg-violet-50",
+    tab: "border-violet-950 bg-violet-800 text-white",
+    idle: "border-violet-800 bg-violet-700 text-white hover:bg-violet-800",
+    banner: "border-gray-200 bg-white",
     chip: "border-violet-700 bg-violet-50 text-violet-900",
-    title: "text-violet-950",
+    title: "text-gray-900",
   },
   admin: {
-    tab: "border-black bg-sky-700 text-white",
-    idle: "border-sky-700 bg-white text-sky-950 hover:bg-sky-50",
-    banner: "border-black bg-sky-50",
+    tab: "border-sky-950 bg-sky-800 text-white",
+    idle: "border-sky-800 bg-sky-700 text-white hover:bg-sky-800",
+    banner: "border-gray-200 bg-white",
     chip: "border-sky-700 bg-sky-50 text-sky-950",
-    title: "text-sky-950",
+    title: "text-gray-900",
   },
   accountant: {
-    tab: "border-black bg-teal-700 text-white",
-    idle: "border-teal-700 bg-white text-teal-950 hover:bg-teal-50",
-    banner: "border-black bg-teal-50",
+    tab: "border-teal-950 bg-teal-800 text-white",
+    idle: "border-teal-800 bg-teal-700 text-white hover:bg-teal-800",
+    banner: "border-gray-200 bg-white",
     chip: "border-teal-700 bg-teal-50 text-teal-950",
-    title: "text-teal-950",
+    title: "text-gray-900",
   },
   staff: {
-    tab: "border-black bg-orange-600 text-white",
-    idle: "border-orange-600 bg-white text-orange-950 hover:bg-orange-50",
-    banner: "border-black bg-orange-50",
+    tab: "border-orange-800 bg-orange-700 text-white",
+    idle: "border-orange-700 bg-orange-600 text-white hover:bg-orange-700",
+    banner: "border-gray-200 bg-white",
     chip: "border-orange-600 bg-orange-50 text-orange-950",
-    title: "text-orange-950",
+    title: "text-gray-900",
   },
 }
 

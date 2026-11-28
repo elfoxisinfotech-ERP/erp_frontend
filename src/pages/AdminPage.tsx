@@ -59,6 +59,9 @@ export function AdminPage() {
   const [month, setMonth] = useState(() => indiaMonth())
   const [selectedDay, setSelectedDay] = useState(() => indiaDayKey())
   const [sessions, setSessions] = useState<AttendanceRow[]>([])
+  const [peopleLog, setPeopleLog] = useState<PersonEvent[]>([])
+  const [roleId, setRoleId] = useState("")
+  const [removeReason, setRemoveReason] = useState("")
   const { busy, guard } = useFormBusy()
   const [form, setForm] = useState({
     email: "",
@@ -95,8 +98,14 @@ export function AdminPage() {
 
   useEffect(() => {
     if (!canAccessAdmin) return
+    const from = `${month.year}-${String(month.month).padStart(2, "0")}-01`
+    const last = new Date(month.year, month.month, 0).getDate()
+    const to = `${month.year}-${String(month.month).padStart(2, "0")}-${String(last).padStart(2, "0")}`
     void api<AttendanceRow[]>(`/api/attendance?year=${month.year}&month=${month.month}`)
       .then(setSessions)
+      .catch((caught) => setError(errorMessage(caught)))
+    void api<PersonEvent[]>(`/api/activity?from=${from}&to=${to}&kind=personnel`)
+      .then(setPeopleLog)
       .catch((caught) => setError(errorMessage(caught)))
   }, [canAccessAdmin, month.year, month.month])
 
@@ -114,6 +123,7 @@ export function AdminPage() {
         }),
       })
       setNotice(result.message)
+      setPeopleLog(await peopleThisMonth(month))
       setInviteOpen(false)
       setForm({
         email: "",
@@ -142,6 +152,7 @@ export function AdminPage() {
           ...(user.role_name === "super_admin"
             ? { identity_overridden: values.identity_overridden ?? true }
             : {}),
+          ...(roleId ? { role_id: roleId } : {}),
         }),
       })
       setMembers((current) => current.map((member) => (member.id === updated.id ? updated : member)))
@@ -152,6 +163,39 @@ export function AdminPage() {
     } finally {
       setPending(false)
     }
+    })
+  }
+
+  async function removeMember(event: FormEvent) {
+    event.preventDefault()
+    if (!editing) return
+    const reason = removeReason.trim()
+    if (!reason) {
+      setEditError("Write why this member is being removed.")
+      return
+    }
+    setEditError("")
+    await guard(async () => {
+      setPending(true)
+      try {
+        const result = await api<{ emailed: boolean }>(`/api/users/${editing.id}/remove`, {
+          method: "POST",
+          body: JSON.stringify({ reason }),
+        })
+        setMembers((current) => current.filter((member) => member.id !== editing.id))
+        setEditing(null)
+        setRemoveReason("")
+        setNotice(
+          result.emailed
+            ? "Member removed. A short note was emailed to them."
+            : "Member removed. The reason is in the log. The email could not be sent.",
+        )
+        setPeopleLog(await peopleThisMonth(month))
+      } catch (caught) {
+        setEditError(errorMessage(caught))
+      } finally {
+        setPending(false)
+      }
     })
   }
 
@@ -287,7 +331,7 @@ export function AdminPage() {
               role="tab"
               aria-selected={selected}
               className={cn(
-                "inline-flex items-center gap-2 rounded-none border px-3.5 py-2 text-sm font-semibold transition-colors",
+                "inline-flex items-center gap-2 rounded-none border px-3.5 py-2 text-sm font-semibold text-white transition-colors",
                 selected ? style.tab : style.idle,
               )}
               onClick={() => {
@@ -296,7 +340,7 @@ export function AdminPage() {
               }}
             >
               {roleLabel(roleName)}
-              <span className={cn("px-1.5 text-[11px] font-mono", selected ? "bg-white/20" : "bg-black/5")}>
+              <span className="bg-white/20 px-1.5 text-[11px] font-mono text-white">
                 {count}
               </span>
             </button>
@@ -304,7 +348,7 @@ export function AdminPage() {
         })}
       </div>
 
-      <article className={cn("max-w-2xl border p-5 shadow-xs", ownTheme.banner)}>
+      <article className="max-w-2xl border border-[var(--line)] bg-[var(--canvas)] p-5">
         <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-gray-500">Your role</p>
         <div className="mt-1 flex items-center gap-2">
           <Shield className={cn("size-5", ownTheme.title)} />
@@ -397,7 +441,12 @@ export function AdminPage() {
                               variant="outline"
                               size="sm"
                               className="rounded-none border-black bg-white text-xs font-semibold text-gray-800 hover:bg-gray-50"
-                              onClick={() => setEditing(member)}
+                              onClick={() => {
+                                setRoleId(member.role_id)
+                                setRemoveReason("")
+                                setEditError("")
+                                setEditing(member)
+                              }}
                             >
                               Edit
                             </Button>
@@ -420,12 +469,13 @@ export function AdminPage() {
           setMonth(next)
           setSelectedDay(`${next.year}-${String(next.month).padStart(2, "0")}-01`)
         }}
+        people={peopleLog}
         onSelectDay={setSelectedDay}
       />
       <FloorPay />
 
       {/* Edit Profile Modal */}
-      <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
+      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) { setEditing(null); setRemoveReason("") } }}>
         <DialogContent className="sm:max-w-lg bg-white border-gray-200/90 shadow-xl">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-gray-900">Edit Member Account</DialogTitle>
@@ -449,6 +499,43 @@ export function AdminPage() {
                 showOverride={user.role_name === "super_admin"}
                 onSubmit={saveIdentity}
               />
+              <div className="mt-4 grid gap-2 border-t border-gray-100 pt-4">
+                <Label htmlFor="member_role" className="text-xs font-semibold text-gray-700">Designation</Label>
+                <select
+                  id="member_role"
+                  className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-900"
+                  value={roleId}
+                  onChange={(event) => setRoleId(event.target.value)}
+                >
+                  {orderedRoles.map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {roleLabel(role.role_name)}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-gray-500">Save Profile stores this designation with the name and email.</p>
+              </div>
+              {editing.id !== user.id ? (
+                <form className="mt-4 grid gap-2 border-t border-gray-100 pt-4" onSubmit={(event) => void removeMember(event)}>
+                  <Label htmlFor="remove_reason" className="text-xs font-semibold text-gray-700">Reason for removal</Label>
+                  <textarea
+                    id="remove_reason"
+                    required
+                    value={removeReason}
+                    onChange={(event) => setRemoveReason(event.target.value)}
+                    placeholder="Why this member is leaving"
+                    className="min-h-20 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900"
+                  />
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={pending || removeReason.trim().length === 0}
+                    className="justify-self-start rounded-xl border-rose-200 bg-white text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                  >
+                    Remove member
+                  </Button>
+                </form>
+              ) : null}
             </div>
           ) : null}
         </DialogContent>
@@ -457,26 +544,43 @@ export function AdminPage() {
   )
 }
 
+type PersonEvent = { id: string; occurred_at: string; summary: string }
+
 type MonthCursor = { year: number; month: number }
+
+async function peopleThisMonth(month: MonthCursor) {
+  const from = `${month.year}-${String(month.month).padStart(2, "0")}-01`
+  const last = new Date(month.year, month.month, 0).getDate()
+  const to = `${month.year}-${String(month.month).padStart(2, "0")}-${String(last).padStart(2, "0")}`
+  return api<PersonEvent[]>(`/api/activity?from=${from}&to=${to}&kind=personnel`)
+}
 
 function AttendanceCalendar({
   month,
   selectedDay,
   sessions,
+  people,
   onMonth,
   onSelectDay,
 }: {
   month: MonthCursor
   selectedDay: string
   sessions: AttendanceRow[]
+  people: PersonEvent[]
   onMonth: (next: MonthCursor) => void
   onSelectDay: (day: string) => void
 }) {
   const cells = monthCells(month.year, month.month)
-  const marked = new Set(sessions.map((row) => indiaDayKey(new Date(row.signed_in_at))))
+  const marked = new Set([
+    ...sessions.map((row) => indiaDayKey(new Date(row.signed_in_at))),
+    ...people.map((row) => indiaDayKey(new Date(row.occurred_at))),
+  ])
   const dayRows = sessions
     .filter((row) => indiaDayKey(new Date(row.signed_in_at)) === selectedDay)
     .sort((left, right) => left.signed_in_at.localeCompare(right.signed_in_at))
+  const dayPeople = people
+    .filter((row) => indiaDayKey(new Date(row.occurred_at)) === selectedDay)
+    .sort((left, right) => left.occurred_at.localeCompare(right.occurred_at))
   const label = new Date(month.year, month.month - 1, 1).toLocaleDateString("en-IN", {
     month: "long",
     year: "numeric",
@@ -492,7 +596,7 @@ function AttendanceCalendar({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-black px-5 py-3.5">
         <div>
           <h2 className="text-xs font-bold uppercase tracking-wider text-gray-700">Attendance</h2>
-          <p className="mt-1 text-xs text-gray-500">Sign-in and sign-out for every role. India time. Amber days are gazetted public holidays.</p>
+          <p className="mt-1 text-xs text-gray-500">Sign-in, sign-out, and member changes. India time. Amber days are gazetted public holidays.</p>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" className="grid size-8 place-items-center border border-black" onClick={() => shift(-1)} aria-label="Previous month">
@@ -544,7 +648,13 @@ function AttendanceCalendar({
         })}
       </div>
       <ul className="divide-y divide-gray-100">
-        {dayRows.length === 0 ? (
+        {dayPeople.map((row) => (
+          <li key={row.id} className="px-5 py-3 text-sm text-gray-900">
+            <span className="font-semibold">{clockTime(row.occurred_at)}</span>
+            <span className="ml-2">{row.summary}</span>
+          </li>
+        ))}
+        {dayRows.length === 0 && dayPeople.length === 0 ? (
           <li className="px-5 py-4 text-xs text-gray-500">No sign-in on this day.</li>
         ) : dayRows.map((row) => (
           <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-2 px-5 py-3">

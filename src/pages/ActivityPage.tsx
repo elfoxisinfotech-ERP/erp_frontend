@@ -23,6 +23,7 @@ const ACTIVITIES = [
   { id: "job_approvals", label: "Job approvals" },
   { id: "dispatches", label: "Dispatches" },
   { id: "attendance", label: "Attendance" },
+  { id: "personnel", label: "People" },
   { id: "floor", label: "Floor log" },
 ]
 
@@ -140,7 +141,7 @@ function destination(row: EventRow, departments: Map<string, string>) {
   if (link.startsWith("/purchases")) return { to: link, label: "Open Purchases" }
   if (link.startsWith("/accountant/jobs")) return { to: link, label: "Open Job approval" }
   if (link.startsWith("/accountant/payments")) return { to: link, label: "Open Payment approval" }
-  if (row.kind === "attendance" || link.startsWith("/activity")) return { to: "/users", label: "Open Personnel" }
+  if (row.kind === "attendance" || row.kind === "personnel" || link.startsWith("/activity")) return { to: "/users", label: "Open Personnel" }
   return link ? { to: link, label: "Open" } : null
 }
 
@@ -205,7 +206,7 @@ export function ActivityPage() {
     <div className="space-y-6">
       <PageTitle
         title="Activity log"
-        hint="Every dispatch, payment, approval, purchase, floor entry, and attendance mark, grouped by when it happened."
+        hint="Every dispatch, payment, approval, purchase, floor entry, attendance mark, and member change, grouped by when it happened."
         icon={History}
         badge={`${visible.length} Events`}
       />
