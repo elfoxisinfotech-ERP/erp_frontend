@@ -41,6 +41,8 @@ import { api, errorMessage, type AttendanceRow, type Page, type RoleRecord, type
 import { holidayName } from "@/lib/holidays"
 import { useFormBusy } from "@/lib/busy"
 import { ROLE_NOTES, ROLE_ORDER, ROLE_THEME, canEditIdentity, roleLabel } from "@/lib/roles"
+
+const KEEPER_SUPER_ADMIN = "elfoxisinfotech.team@gmail.com"
 import { cn } from "@/lib/utils"
 
 export function AdminPage() {
@@ -62,6 +64,7 @@ export function AdminPage() {
   const [peopleLog, setPeopleLog] = useState<PersonEvent[]>([])
   const [roleId, setRoleId] = useState("")
   const [removeReason, setRemoveReason] = useState("")
+  const [conflictReason, setConflictReason] = useState("")
   const { busy, guard } = useFormBusy()
   const [form, setForm] = useState({
     email: "",
@@ -115,10 +118,14 @@ export function AdminPage() {
     setNotice("")
     await guard(async () => {
     try {
+      const inviteRole = inviteRoles.some((role) => role.id === form.role_id)
+        ? form.role_id
+        : inviteRoles.find((role) => role.role_name === "staff")?.id ?? inviteRoles[0]?.id ?? ""
       const result = await api<{ message: string }>("/api/auth/invites", {
         method: "POST",
         body: JSON.stringify({
           ...form,
+          role_id: inviteRole,
           last_name: form.last_name || null,
         }),
       })
@@ -166,25 +173,24 @@ export function AdminPage() {
     })
   }
 
-  async function removeMember(event: FormEvent) {
-    event.preventDefault()
-    if (!editing) return
-    const reason = removeReason.trim()
-    if (!reason) {
-      setEditError("Write why this member is being removed.")
+  async function removeAccount(member: UserProfile, reason: string, onError: (message: string) => void) {
+    const note = reason.trim()
+    if (!note) {
+      onError("Write why this member is being removed.")
       return
     }
-    setEditError("")
+    onError("")
     await guard(async () => {
       setPending(true)
       try {
-        const result = await api<{ emailed: boolean }>(`/api/users/${editing.id}/remove`, {
+        const result = await api<{ emailed: boolean }>(`/api/users/${member.id}/remove`, {
           method: "POST",
-          body: JSON.stringify({ reason }),
+          body: JSON.stringify({ reason: note }),
         })
-        setMembers((current) => current.filter((member) => member.id !== editing.id))
-        setEditing(null)
+        setMembers((current) => current.filter((row) => row.id !== member.id))
+        if (editing?.id === member.id) setEditing(null)
         setRemoveReason("")
+        setConflictReason("")
         setNotice(
           result.emailed
             ? "Member removed. A short note was emailed to them."
@@ -192,11 +198,17 @@ export function AdminPage() {
         )
         setPeopleLog(await peopleThisMonth(month))
       } catch (caught) {
-        setEditError(errorMessage(caught))
+        onError(errorMessage(caught))
       } finally {
         setPending(false)
       }
     })
+  }
+
+  async function removeMember(event: FormEvent) {
+    event.preventDefault()
+    if (!editing) return
+    await removeAccount(editing, removeReason, setEditError)
   }
 
   if (!canAccessAdmin || !user) {
@@ -206,6 +218,11 @@ export function AdminPage() {
   const orderedRoles = [...roles].sort(
     (left, right) => ROLE_ORDER.indexOf(left.role_name as (typeof ROLE_ORDER)[number]) -
       ROLE_ORDER.indexOf(right.role_name as (typeof ROLE_ORDER)[number]),
+  )
+  const inviteRoles = orderedRoles.filter((role) => role.role_name !== "super_admin")
+  const superAdmins = members.filter((member) => member.role_name === "super_admin")
+  const extraSuperAdmins = superAdmins.filter(
+    (member) => member.email.trim().toLowerCase() !== KEEPER_SUPER_ADMIN,
   )
 
   const ownRole = user.role_name ?? "staff"
@@ -284,11 +301,11 @@ export function AdminPage() {
                   <select
                     id="role_id"
                     className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-900 shadow-2xs focus:border-green-600 focus:ring-2 focus:ring-green-500/20 focus:outline-none"
-                    value={form.role_id}
+                    value={inviteRoles.some((role) => role.id === form.role_id) ? form.role_id : inviteRoles.find((role) => role.role_name === "staff")?.id ?? ""}
                     onChange={(event) => setForm({ ...form, role_id: event.target.value })}
                     required
                   >
-                    {orderedRoles.map((role) => (
+                    {inviteRoles.map((role) => (
                       <option key={role.id} value={role.id}>
                         {roleLabel(role.role_name)}
                       </option>
@@ -359,6 +376,61 @@ export function AdminPage() {
 
       {notice ? <Notice variant="success">{notice}</Notice> : null}
       {error && !inviteOpen ? <Notice variant="error">{error}</Notice> : null}
+      {superAdmins.length > 1 ? (
+        <article className="max-w-2xl border border-[var(--line)] bg-[var(--canvas)] p-5">
+          <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-gray-500">Super admin conflict</p>
+          <p className="mt-2 text-sm leading-relaxed text-gray-700">
+            {superAdmins.length} super admin accounts are on this plant. Only {KEEPER_SUPER_ADMIN} should keep that role.
+            Remove the other account. The reason is required and is written on the calendar and in the daily log.
+          </p>
+          <ul className="mt-4 grid gap-3">
+            {superAdmins.map((member) => {
+              const keeper = member.email.trim().toLowerCase() === KEEPER_SUPER_ADMIN
+              return (
+                <li key={member.id} className="border border-[var(--line)] px-3 py-3">
+                  <p className="text-sm font-semibold text-gray-900">
+                    {member.first_name} {member.last_name ?? ""}
+                    {member.id === user.id ? " · You" : ""}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500">{member.email}</p>
+                  <p className="mt-1 text-xs font-semibold text-gray-700">
+                    {keeper ? "Keep this account." : "This account should be removed."}
+                  </p>
+                </li>
+              )
+            })}
+          </ul>
+          {extraSuperAdmins.some((member) => member.id !== user.id) ? (
+            <div className="mt-4 grid gap-2">
+              <Label htmlFor="conflict_reason" className="text-xs font-semibold text-gray-700">Reason for removal</Label>
+              <textarea
+                id="conflict_reason"
+                required
+                value={conflictReason}
+                onChange={(event) => setConflictReason(event.target.value)}
+                placeholder="Why the extra super admin is being removed"
+                className="min-h-20 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900"
+              />
+              {extraSuperAdmins.filter((member) => member.id !== user.id).map((member) => (
+                <Button
+                  key={member.id}
+                  type="button"
+                  variant="outline"
+                  disabled={pending || conflictReason.trim().length === 0}
+                  className="justify-self-start rounded-xl border-rose-200 bg-white text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                  onClick={() => void removeAccount(member, conflictReason, setError)}
+                >
+                  Remove {member.email}
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-4 text-xs text-gray-500">
+              Sign in as {KEEPER_SUPER_ADMIN} to remove the other super admin.
+            </p>
+          )}
+        </article>
+      ) : null}
 
       {loading ? (
         <PageLoading label="Loading people" variant="table" cols={5} count={5} />
@@ -507,15 +579,19 @@ export function AdminPage() {
                   value={roleId}
                   onChange={(event) => setRoleId(event.target.value)}
                 >
-                  {orderedRoles.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {roleLabel(role.role_name)}
-                    </option>
-                  ))}
+                  {orderedRoles
+                    .filter((role) => role.role_name !== "super_admin" || editing.role_name === "super_admin")
+                    .map((role) => (
+                      <option key={role.id} value={role.id}>
+                        {roleLabel(role.role_name)}
+                      </option>
+                    ))}
                 </select>
                 <p className="text-[11px] text-gray-500">Save Profile stores this designation with the name and email.</p>
               </div>
-              {editing.id !== user.id ? (
+              {editing.id !== user.id && !(
+                editing.email.trim().toLowerCase() === KEEPER_SUPER_ADMIN && superAdmins.length > 1
+              ) ? (
                 <form className="mt-4 grid gap-2 border-t border-gray-100 pt-4" onSubmit={(event) => void removeMember(event)}>
                   <Label htmlFor="remove_reason" className="text-xs font-semibold text-gray-700">Reason for removal</Label>
                   <textarea
@@ -535,6 +611,10 @@ export function AdminPage() {
                     Remove member
                   </Button>
                 </form>
+              ) : editing.email.trim().toLowerCase() === KEEPER_SUPER_ADMIN && superAdmins.length > 1 ? (
+                <p className="mt-4 border-t border-gray-100 pt-4 text-xs text-gray-500">
+                  This is the super admin account that stays. Remove the other one from the conflict notice.
+                </p>
               ) : null}
             </div>
           ) : null}
