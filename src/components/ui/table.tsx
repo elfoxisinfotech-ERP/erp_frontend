@@ -4,7 +4,7 @@ import { cn } from "cn"
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
-    <div data-slot="table-container" className="relative w-full max-w-full overflow-hidden touch-scroll rounded-2xl border border-black/10 bg-white shadow-sm">
+    <div data-slot="table-container" className="relative w-full max-w-full overflow-hidden touch-scroll rounded-xl border border-[var(--line)] bg-[var(--surface)] shadow-xs dark:shadow-none">
       <table data-slot="table" className={cn("w-full caption-bottom text-sm", className)} {...props} />
     </div>
   )
@@ -14,14 +14,14 @@ function TableHeader({ className, ...props }: React.ComponentProps<"thead">) {
   return (
     <thead
       data-slot="table-header"
-      className={cn("[&_tr]:border-b [&_tr]:border-gray-100 bg-gray-50/80", className)}
+      className={cn("[&_tr]:border-b [&_tr]:border-[var(--line)] bg-[var(--surface-2)]", className)}
       {...props}
     />
   )
 }
 
 function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
-  return <tbody data-slot="table-body" className={cn("[&_tr:last-child]:border-0 divide-y divide-gray-50", className)} {...props} />
+  return <tbody data-slot="table-body" className={cn("[&_tr:last-child]:border-0 divide-y divide-[var(--line)]", className)} {...props} />
 }
 
 function TableFooter({ className, ...props }: React.ComponentProps<"tfoot">) {

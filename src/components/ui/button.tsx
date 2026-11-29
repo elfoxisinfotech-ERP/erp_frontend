@@ -9,16 +9,16 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-[var(--scheme)] text-white hover:bg-[var(--scheme-hover)]",
+          "bg-[var(--scheme)] text-[var(--scheme-fg)] hover:bg-[var(--scheme-hover)]",
         outline:
-          "border-gray-200 bg-white text-gray-700 shadow-xs hover:bg-gray-50 hover:border-gray-300 active:bg-gray-100",
+          "border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--hover)] active:bg-[var(--surface-3)]",
         secondary:
-          "bg-green-50 text-green-700 border-green-100 hover:bg-green-100",
+          "bg-[var(--scheme-soft)] text-[var(--scheme)] border-transparent hover:bg-[var(--scheme-soft)]/80",
         ghost:
-          "text-gray-600 hover:bg-gray-100 hover:text-gray-900",
+          "text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
         destructive:
-          "bg-red-50 text-red-600 border-red-100 hover:bg-red-100 hover:border-red-200",
-        link: "text-green-600 underline-offset-4 hover:underline p-0 h-auto",
+          "bg-rose-500/12 text-rose-300 border-rose-400/25 hover:bg-rose-500/20",
+        link: "text-[var(--scheme)] underline-offset-4 hover:underline p-0 h-auto",
       },
       size: {
         default: "h-10 px-4 py-2",

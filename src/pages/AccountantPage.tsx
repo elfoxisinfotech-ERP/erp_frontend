@@ -362,7 +362,7 @@ export function JobApprovalPage() {
         {signedOff.length === 0 ? (
           <p className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-6 text-center text-sm text-[var(--ink-soft)]">No signed-off jobs yet.</p>
         ) : !logsReady ? (
-          <p className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-6 text-center text-sm text-[var(--ink-soft)]">Loading the sign-off log</p>
+          <PageLoading label="Loading the sign-off log" variant="cards" count={2} />
         ) : signoffGroups.length === 0 ? (
           <p className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-6 text-center text-sm text-[var(--ink-soft)]">No sign-off notes yet.</p>
         ) : (

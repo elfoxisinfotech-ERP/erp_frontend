@@ -13,15 +13,15 @@ const modules = [
 export function LandingPage() {
   return (
     <div className="min-h-svh bg-[var(--canvas)] text-[var(--ink)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[var(--chrome)]">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[var(--chrome)] backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6">
           <Link to="/" className="flex min-w-0 items-center gap-2.5">
-            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-[var(--scheme)] text-sm font-semibold text-white">S</span>
-            <span className="truncate text-sm font-semibold tracking-tight">Sai Daya Steel</span>
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--scheme)] text-sm font-semibold text-[var(--scheme-fg)]">S</span>
+            <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink)]">Sai Daya Steel</span>
           </Link>
           <Link
             to="/login"
-            className="ml-auto inline-flex h-10 items-center rounded-md bg-[var(--scheme)] px-4 text-sm font-medium text-white transition-colors hover:bg-[var(--scheme-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--scheme)]"
+            className="ml-auto inline-flex h-10 items-center rounded-lg bg-[var(--scheme)] px-4 text-sm font-medium text-[var(--scheme-fg)] transition-colors hover:bg-[var(--scheme-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--scheme)]"
           >
             Sign in
           </Link>
@@ -29,9 +29,9 @@ export function LandingPage() {
       </header>
 
       <main>
-        <section className="mx-auto grid max-w-6xl items-end gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-2 lg:py-24">
-          <div className="min-w-0">
-            <p className="text-sm text-[var(--ink-soft)]">Plant workspace</p>
+        <section className="mx-auto grid max-w-6xl items-end gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-12 lg:py-24">
+          <div className="min-w-0 lg:col-span-6">
+            <p className="text-xs font-medium uppercase tracking-wider text-[var(--scheme)]">Plant workspace</p>
             <h1 className="mt-3 max-w-[14ch] text-[2rem] font-semibold leading-[1.08] tracking-tight sm:text-5xl">
               The floor, the stock, and the invoices.
             </h1>
@@ -41,24 +41,24 @@ export function LandingPage() {
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link
                 to="/login"
-                className="inline-flex h-11 items-center justify-center rounded-md bg-[var(--scheme)] px-5 text-sm font-medium text-white transition-colors hover:bg-[var(--scheme-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--scheme)]"
+                className="inline-flex h-11 items-center justify-center rounded-lg bg-[var(--scheme)] px-5 text-sm font-medium text-[var(--scheme-fg)] transition-colors hover:bg-[var(--scheme-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--scheme)]"
               >
                 Sign in
               </Link>
               <a
                 href="#modules"
-                className="inline-flex h-11 items-center justify-center rounded-md border border-[var(--line-strong)] px-5 text-sm font-medium text-[var(--ink)] transition-colors hover:bg-[var(--hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--scheme)]"
+                className="inline-flex h-11 items-center justify-center rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] px-5 text-sm font-medium text-[var(--ink)] transition-colors hover:bg-[var(--hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--scheme)]"
               >
                 See the modules
               </a>
             </div>
           </div>
 
-          <ul className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--line)] min-[420px]:grid-cols-2">
+          <ul className="lg:col-span-6 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--line)] min-[420px]:grid-cols-2">
             {modules.slice(0, 4).map((item) => (
-              <li key={item.title} className="min-w-0 bg-[var(--surface)] p-4 sm:p-5">
-                <p className="text-sm font-medium">{item.title}</p>
-                <p className="mt-1 text-sm leading-relaxed text-[var(--ink-soft)]">{item.text}</p>
+              <li key={item.title} className="min-w-0 bg-[var(--surface)] p-6">
+                <p className="text-sm font-medium text-[var(--ink)]">{item.title}</p>
+                <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-muted)]">{item.text}</p>
               </li>
             ))}
           </ul>
@@ -66,16 +66,16 @@ export function LandingPage() {
 
         <section id="modules" className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 sm:pb-24">
           <h2 className="text-2xl font-semibold tracking-tight">What the workspace covers</h2>
-          <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="stagger-grid mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {modules.map((item) => {
               const Icon = item.icon
               return (
-                <article key={item.title} className="min-w-0 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 sm:p-5">
-                  <div className="grid size-9 place-items-center rounded-md bg-[var(--scheme-soft)] text-[var(--scheme)]">
+                <article key={item.title} className="interactive-card group min-w-0 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-6">
+                  <div className="grid size-9 place-items-center rounded-lg bg-[var(--scheme-soft)] text-[var(--scheme)] transition-transform duration-200 group-hover:scale-110">
                     <Icon className="size-4" />
                   </div>
-                  <h3 className="mt-4 text-base font-medium">{item.title}</h3>
-                  <p className="mt-1 text-sm leading-relaxed text-[var(--ink-muted)]">{item.text}</p>
+                  <h3 className="mt-4 text-base font-medium text-[var(--ink)]">{item.title}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-muted)]">{item.text}</p>
                 </article>
               )
             })}

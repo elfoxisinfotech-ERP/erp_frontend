@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   KeyRound,
+  Loader2,
   Mail,
   Search,
   Shield,
@@ -62,6 +63,7 @@ export function AdminPage() {
   const [selectedDay, setSelectedDay] = useState(() => indiaDayKey())
   const [sessions, setSessions] = useState<AttendanceRow[]>([])
   const [peopleLog, setPeopleLog] = useState<PersonEvent[]>([])
+  const [attendanceLoading, setAttendanceLoading] = useState(true)
   const [roleId, setRoleId] = useState("")
   const [removeReason, setRemoveReason] = useState("")
   const [conflictReason, setConflictReason] = useState("")
@@ -101,15 +103,29 @@ export function AdminPage() {
 
   useEffect(() => {
     if (!canAccessAdmin) return
+    let alive = true
+    setAttendanceLoading(true)
     const from = `${month.year}-${String(month.month).padStart(2, "0")}-01`
     const last = new Date(month.year, month.month, 0).getDate()
     const to = `${month.year}-${String(month.month).padStart(2, "0")}-${String(last).padStart(2, "0")}`
-    void api<AttendanceRow[]>(`/api/attendance?year=${month.year}&month=${month.month}`)
-      .then(setSessions)
-      .catch((caught) => setError(errorMessage(caught)))
-    void api<PersonEvent[]>(`/api/activity?from=${from}&to=${to}&kind=personnel`)
-      .then(setPeopleLog)
-      .catch((caught) => setError(errorMessage(caught)))
+    Promise.all([
+      api<AttendanceRow[]>(`/api/attendance?year=${month.year}&month=${month.month}`),
+      api<PersonEvent[]>(`/api/activity?from=${from}&to=${to}&kind=personnel`),
+    ])
+      .then(([att, ppl]) => {
+        if (!alive) return
+        setSessions(att)
+        setPeopleLog(ppl)
+      })
+      .catch((caught) => {
+        if (alive) setError(errorMessage(caught))
+      })
+      .finally(() => {
+        if (alive) setAttendanceLoading(false)
+      })
+    return () => {
+      alive = false
+    }
   }, [canAccessAdmin, month.year, month.month])
 
   async function invite(event: FormEvent) {
@@ -537,6 +553,7 @@ export function AdminPage() {
         month={month}
         selectedDay={selectedDay}
         sessions={sessions}
+        loading={attendanceLoading}
         onMonth={(next) => {
           setMonth(next)
           setSelectedDay(`${next.year}-${String(next.month).padStart(2, "0")}-01`)
@@ -639,6 +656,7 @@ function AttendanceCalendar({
   month,
   selectedDay,
   sessions,
+  loading,
   people,
   onMonth,
   onSelectDay,
@@ -646,6 +664,7 @@ function AttendanceCalendar({
   month: MonthCursor
   selectedDay: string
   sessions: AttendanceRow[]
+  loading?: boolean
   people: PersonEvent[]
   onMonth: (next: MonthCursor) => void
   onSelectDay: (day: string) => void
@@ -675,7 +694,10 @@ function AttendanceCalendar({
     <section className="overflow-hidden border-2 border-black bg-white shadow-md">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-black px-5 py-3.5">
         <div>
-          <h2 className="text-xs font-bold uppercase tracking-wider text-gray-700">Attendance</h2>
+          <h2 className="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-2">
+            Attendance
+            {loading ? <Loader2 className="size-3.5 animate-spin text-[var(--scheme)]" /> : null}
+          </h2>
           <p className="mt-1 text-xs text-gray-500">Sign-in, sign-out, and member changes. India time. Amber days are gazetted public holidays.</p>
         </div>
         <div className="flex items-center gap-2">

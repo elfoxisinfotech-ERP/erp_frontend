@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { Boxes, Pencil, PlusCircle, Search } from "lucide-react"
+import { Boxes, Loader2, Pencil, PlusCircle, Search } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
@@ -77,6 +77,7 @@ export function MaterialsPage() {
   const [loading, setLoading] = useState(
     () => peek<Page<Material>>("/api/raw-materials/?page=1&page_size=100&q=") === undefined,
   )
+  const [searching, setSearching] = useState(false)
   const { busy, guard } = useFormBusy()
   const [showCreate, setShowCreate] = useState(false)
   const [editing, setEditing] = useState<Material | null>(null)
@@ -84,7 +85,8 @@ export function MaterialsPage() {
   const [adjustReason, setAdjustReason] = useState("")
   const [form, setForm] = useState(emptyForm)
 
-  async function load(search = query) {
+  async function load(search = query, asFilter = false) {
+    if (asFilter) setSearching(true)
     try {
     const [materials, unitPage, categoryPage, supplierPage] = await Promise.all([
       api<Page<Material>>(`/api/raw-materials/?page=1&page_size=100&q=${encodeURIComponent(search)}`),
@@ -103,6 +105,7 @@ export function MaterialsPage() {
     }))
     } finally {
       setLoading(false)
+      setSearching(false)
     }
   }
 
@@ -274,23 +277,25 @@ export function MaterialsPage() {
             className="pl-9 pr-3 rounded-xl bg-white border-gray-200 text-gray-900 shadow-xs focus:border-green-600 focus:ring-2 focus:ring-green-500/20 focus:outline-none"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") void load()
+              if (event.key === "Enter") void load(query, true).catch((caught) => setError(errorMessage(caught)))
             }}
           />
         </div>
         <Button
           type="button"
           variant="outline"
+          disabled={searching}
           className="rounded-xl border-gray-200 bg-white text-gray-700 hover:bg-gray-50 font-semibold shadow-xs"
-          onClick={() => void load().catch((caught) => setError(errorMessage(caught)))}
+          onClick={() => void load(query, true).catch((caught) => setError(errorMessage(caught)))}
         >
-          Search Materials
+          {searching ? <Loader2 className="mr-1.5 size-4 animate-spin" /> : null}
+          {searching ? "Searching…" : "Search Materials"}
         </Button>
       </div>
 
       {error ? <Notice variant="error">{error}</Notice> : null}
 
-      {loading ? (
+      {loading || searching ? (
         <PageLoading label="Loading raw materials" variant="table" cols={7} count={6} />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">

@@ -93,7 +93,9 @@ export function TradingPage() {
     <div className="space-y-6">
       <PageTitle title="Trading" hint="Purchased goods and raw materials bought to resell or use." icon={ArrowLeftRight} badge={`${items.length} items`} />
       {error ? <p className="text-sm text-rose-700">{error}</p> : null}
-      {summary ? (
+      {loading && !summary ? (
+        <PageLoading label="Loading trading summary" variant="stats" count={4} />
+      ) : summary ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard money label="Revenue this month" value={moneyVisible ? money(summary.revenue) : "—"} />
           <StatCard money label="Cost this month" value={moneyVisible ? money(summary.cost) : "—"} />

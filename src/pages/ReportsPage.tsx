@@ -6,6 +6,7 @@ import {
   Factory,
   History,
   Layers,
+  Loader2,
   ShoppingBag,
   TrendingUp,
 } from "lucide-react"
@@ -59,6 +60,7 @@ export function ReportsPage() {
   const money = roleCan(user?.role_name, "view_financials")
   const seesWages = roleCan(user?.role_name, "manage_staff_users") || roleCan(user?.role_name, "view_financials")
   const [wageOwed, setWageOwed] = useState<string | null>(null)
+  const [exporting, setExporting] = useState(false)
 
   useEffect(() => {
     Promise.all([
@@ -95,8 +97,19 @@ export function ReportsPage() {
           money ? (
             <div className="flex items-center gap-2">
               <input type="month" className="h-9 rounded-xl border border-gray-200 bg-white px-2 text-sm" value={month} onChange={(event) => setMonth(event.target.value)} />
-              <button type="button" className="h-9 rounded-xl bg-indigo-600 px-3 text-xs font-semibold text-white" onClick={() => void downloadFile(`/api/reports/ca-export?month=${month}`, `ca-${month}.csv`).catch((caught) => setError(errorMessage(caught)))}>
-                Export for CA
+              <button
+                type="button"
+                disabled={exporting}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-indigo-600 px-3 text-xs font-semibold text-white disabled:opacity-60"
+                onClick={() => {
+                  setExporting(true)
+                  void downloadFile(`/api/reports/ca-export?month=${month}`, `ca-${month}.csv`)
+                    .catch((caught) => setError(errorMessage(caught)))
+                    .finally(() => setExporting(false))
+                }}
+              >
+                {exporting ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                {exporting ? "Exporting…" : "Export for CA"}
               </button>
             </div>
           ) : null

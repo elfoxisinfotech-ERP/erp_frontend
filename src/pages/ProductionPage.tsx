@@ -3,8 +3,10 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import {
   Boxes,
   CheckCircle2,
+  ChevronUp,
   Clock,
   Factory,
+  Loader2,
   Pencil,
   PlusCircle,
   Undo2,
@@ -31,6 +33,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
 import { api, errorMessage, peek, type Page } from "@/lib/api"
 import { departmentLabel } from "@/lib/labels"
 import { useFormBusy } from "@/lib/busy"
@@ -255,10 +258,10 @@ function WorkflowCurve({ stages }: { stages: Stage[] }) {
     const from = spine[index - 1]
     const to = spine[index]
     if (from.label.toLowerCase().includes("polish")) continue
-    links.push({ key: `${from.key}-${to.key}`, d: bend(from, to), stroke: "#d4d4d8" })
+    links.push({ key: `${from.key}-${to.key}`, d: bend(from, to), stroke: "var(--line-strong)" })
   }
   forks.forEach((fork) => {
-    const stroke = fork.to.muted ? "#d4d4d8" : fork.to.on ? fork.to.fill : "#cbd5e1"
+    const stroke = fork.to.muted ? "var(--line-strong)" : fork.to.on ? fork.to.fill : "var(--line-strong)"
     links.push({ key: fork.to.key, d: bend(fork.from, fork.to), stroke })
     const next = spine[spine.findIndex((node) => node.key === fork.from.key) + 1]
     if (!next) return
@@ -267,7 +270,7 @@ function WorkflowCurve({ stages }: { stages: Stage[] }) {
   const dots = [...spine, ...forks.map((fork) => fork.to)]
   return (
     <svg width="176" height={Math.max(y - 8, 36)} className="overflow-visible" role="img" aria-label="Workflow">
-      {[...links.filter((link) => link.stroke === "#d4d4d8" || link.stroke === "#cbd5e1"), ...links.filter((link) => link.stroke !== "#d4d4d8" && link.stroke !== "#cbd5e1")].map((link) => (
+      {[...links.filter((link) => link.stroke === "var(--line-strong)"), ...links.filter((link) => link.stroke !== "var(--line-strong)")].map((link) => (
         <path key={link.key} d={link.d} fill="none" stroke={link.stroke} strokeWidth="1.75" strokeLinecap="round" />
       ))}
       {dots.map((dot) => (
@@ -277,8 +280,8 @@ function WorkflowCurve({ stages }: { stages: Stage[] }) {
             cx={dot.x}
             cy={dot.y}
             r={dot.now ? "5.5" : "4.25"}
-            fill={dot.muted ? "#f3f4f6" : dot.on ? dot.fill : "#ffffff"}
-            stroke={dot.muted ? "#d1d5db" : dot.fill}
+            fill={dot.muted ? "var(--surface-2)" : dot.on ? dot.fill : "var(--surface)"}
+            stroke={dot.muted ? "var(--line-strong)" : dot.fill}
             strokeWidth={dot.on && !dot.muted ? 0 : 1.6}
           />
           <text
@@ -286,7 +289,7 @@ function WorkflowCurve({ stages }: { stages: Stage[] }) {
             y={dot.y + 4}
             fontSize="11"
             fontWeight={dot.muted ? 500 : dot.now ? 700 : 600}
-            fill={dot.muted ? "#9ca3af" : "#f4f5f7"}
+            fill={dot.muted ? "var(--ink-soft)" : "var(--ink)"}
           >
             {dot.label}
           </text>
@@ -303,6 +306,11 @@ export function ProductionPage() {
   )
   const [products, setProducts] = useState<Option[]>([])
   const [selected, setSelected] = useState<Detail | null>(null)
+  const [loadingJobId, setLoadingJobId] = useState<string | null>(null)
+  const openReq = useRef(0)
+  const [detailTab, setDetailTab] = useState<"updates" | "variance">("updates")
+  const [stageMode, setStageMode] = useState<"desk" | "quick">("desk")
+  const [showCancel, setShowCancel] = useState(false)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(
     () => peek<Page<Job>>("/api/production-jobs/?page=1&page_size=50") === undefined,
@@ -328,6 +336,7 @@ export function ProductionPage() {
   const [operations, setOperations] = useState<{ id: string; name: string }[]>([])
   const [summary, setSummary] = useState<FloorSummary | null>(null)
   const [entries, setEntries] = useState<FloorEntry[]>([])
+  const [floorLoading, setFloorLoading] = useState(true)
   const [entryOpen, setEntryOpen] = useState(false)
   const [editingEntry, setEditingEntry] = useState<FloorEntry | null>(null)
   const [stageWorkers, setStageWorkers] = useState<string[]>([])
@@ -410,6 +419,7 @@ export function ProductionPage() {
   }
 
   function reloadFloor() {
+    setFloorLoading(true)
     const params = new URLSearchParams({ date_from: rangeFrom, date_to: rangeTo, page: "1", page_size: "200" })
     if (dept !== "all") params.set("operation_id", dept)
     return Promise.all([
@@ -420,11 +430,14 @@ export function ProductionPage() {
       setSummary(floor)
       setEntries(page.items)
       setOperations(ops.items)
+    }).finally(() => {
+      setFloorLoading(false)
     })
   }
 
   useEffect(() => {
     let alive = true
+    setFloorLoading(true)
     const params = new URLSearchParams({ date_from: rangeFrom, date_to: rangeTo, page: "1", page_size: "200" })
     if (dept !== "all") params.set("operation_id", dept)
     Promise.all([
@@ -441,6 +454,9 @@ export function ProductionPage() {
       .catch((caught) => {
         if (alive) setError(errorMessage(caught))
       })
+      .finally(() => {
+        if (alive) setFloorLoading(false)
+      })
     return () => {
       alive = false
     }
@@ -450,12 +466,6 @@ export function ProductionPage() {
     const inputs = job.inputs ?? []
     setSelected({ ...job, inputs })
     setPlans(Object.fromEntries(inputs.map((row) => [row.id, row.planned_quantity])))
-  }
-
-  async function open(id: string) {
-    const job = await api<Detail>(`/api/production-jobs/${id}`)
-    show(job)
-    setStageQty(String(Number(job.quantity)))
   }
 
   async function create(event: FormEvent) {
@@ -608,17 +618,31 @@ export function ProductionPage() {
 
   async function toggle(id: string) {
     if (hold.current) return
+    if (loadingJobId === id) return
+    if (selected?.id === id) {
+      openReq.current += 1
+      setLoadingJobId(null)
+      setSelected(null)
+      return
+    }
+    const reqId = ++openReq.current
+    setLoadingJobId(id)
+    setSelected(null)
+    setStageWorkers([])
+    setStageScrap("")
+    setStageQty("")
+    setShowCancel(false)
+    setDetailTab("updates")
+    setStageMode("desk")
     try {
-      if (selected?.id === id) {
-        setSelected(null)
-        return
-      }
-      setStageWorkers([])
-      setStageScrap("")
-      setStageQty("")
-      await open(id)
+      const job = await api<Detail>(`/api/production-jobs/${id}`)
+      if (openReq.current !== reqId) return
+      show(job)
+      setStageQty(String(Number(job.quantity)))
     } catch (caught) {
-      setError(errorMessage(caught))
+      if (openReq.current === reqId) setError(errorMessage(caught))
+    } finally {
+      if (openReq.current === reqId) setLoadingJobId(null)
     }
   }
 
@@ -792,7 +816,19 @@ export function ProductionPage() {
           </FilterPanel>
         </div>
         <DateRangeBar from={rangeFrom} to={rangeTo} onChange={(from, to) => setQuery({ from, to })} />
-        {dept === "all" ? (
+        {floorLoading ? (
+          <div className="space-y-3" role="status" aria-label="Loading floor metrics">
+            <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-muted)]">
+              <Loader2 className="size-3.5 animate-spin text-[var(--scheme)]" />
+              Loading floor summary & entries…
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <Skeleton className="h-28 rounded-xl" />
+              <Skeleton className="h-28 rounded-xl" />
+              <Skeleton className="h-28 rounded-xl" />
+            </div>
+          </div>
+        ) : dept === "all" ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {(summary?.departments ?? []).map((row) => (
               <button
@@ -913,6 +949,7 @@ export function ProductionPage() {
                 ) : (
                   visibleJobs.map((job) => {
                     const isSelected = selected?.id === job.id
+                    const isRowLoading = loadingJobId === job.id
                     const ink = job.current_operation_name && (job.status === "in_progress" || job.status === "active")
                       ? stageInk(job.current_operation_name)
                       : undefined
@@ -920,26 +957,37 @@ export function ProductionPage() {
                       <Fragment key={job.id}>
                       {isSelected ? null : (
                       <div
-                        className="grid cursor-pointer grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] items-center gap-x-8 px-5 py-4 hover:bg-[var(--hover)]"
+                        aria-busy={isRowLoading}
+                        className={cn(
+                          "grid cursor-pointer grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] items-center gap-x-6 px-5 py-4 transition-colors",
+                          isRowLoading ? "bg-[var(--scheme-soft)]/50 pointer-events-none" : "hover:bg-[var(--hover)]"
+                        )}
                         onClick={() => void toggle(job.id)}
                       >
-                        <span className="truncate text-[15px] font-semibold text-gray-900">{job.product_name ?? "Custom Job"}</span>
-                        <span className="truncate text-xs text-gray-800">
+                        <span className="flex items-center gap-2 truncate text-[15px] font-semibold text-[var(--ink)]">
+                          {isRowLoading ? <Loader2 className="size-4 shrink-0 animate-spin text-[var(--scheme)]" /> : null}
+                          <span className="truncate">{job.product_name ?? "Custom Job"}</span>
+                        </span>
+                        <span className="truncate text-xs text-[var(--ink-muted)]">
                           Started {localStamp(job.created_at)}
                           {job.created_by_name ? ` · ${job.created_by_name}` : ""}
                         </span>
-                        <span className="truncate text-xs text-gray-800">
+                        <span className="truncate text-xs text-[var(--ink-muted)]">
                           {durationLabel(job.estimated_minutes || 0)}
                           {job.assigned_user_name ? ` · ${job.assigned_user_name}` : ""}
-                          <span className="mx-2 text-gray-300">·</span>
+                          <span className="mx-2 text-[var(--line-strong)]">·</span>
                           Target {quantityLabel(job.quantity)}
-                          <span className="mx-2 text-gray-300">·</span>
-                          <span className="font-semibold text-gray-700" style={ink ? { color: ink } : undefined}>{currentStage(job)}</span>
+                          <span className="mx-2 text-[var(--line-strong)]">·</span>
+                          <span className="font-semibold text-[var(--ink)]" style={ink ? { color: ink } : undefined}>{currentStage(job)}</span>
                         </span>
-                        {user?.role_name === "super_admin" && job.status !== "completed" && job.status !== "cancelled" ? (
+                        {isRowLoading ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--scheme)]/30 bg-[var(--scheme-soft)] px-2 py-1 text-[11px] font-medium text-[var(--scheme)]">
+                            Loading…
+                          </span>
+                        ) : user?.role_name === "super_admin" && job.status !== "completed" && job.status !== "cancelled" ? (
                           <button
                             type="button"
-                            className="rounded-lg border border-gray-200 bg-white p-1 text-gray-600 hover:bg-gray-50"
+                            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--ink-muted)] hover:bg-[var(--hover)]"
                             aria-label="Edit job"
                             onClick={(event) => beginEdit(job, event)}
                           >
@@ -951,433 +999,576 @@ export function ProductionPage() {
                       </div>
                       )}
                       <div>
-                          <div className={cn("grid transition-[grid-template-rows] duration-500 ease-out", isSelected ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
-                            <div className={cn("min-h-0 overflow-hidden", isSelected && "py-3")}>
-                              {isSelected && selected ? (
-          <section className={cn("relative z-10 @container space-y-4 bg-[var(--surface-2)] p-4 text-gray-900", held && "pointer-events-none")}>
-            <div
-              className="flex cursor-pointer flex-wrap items-start justify-between gap-3 border-b border-gray-300 pb-4"
-              onClick={() => void toggle(selected.id)}
-            >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-lg font-bold text-gray-900">{selected.product_name}</h2>
+                          <div className={cn("grid transition-[grid-template-rows] duration-300 ease-out", isSelected || isRowLoading ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
+                            <div className={cn("min-h-0 overflow-hidden", (isSelected || isRowLoading) && "px-3 py-3")}>
+                              {isRowLoading ? (
+                                <div className="space-y-4 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-5 animate-fade-in">
+                                  <div className="flex items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
+                                    <div className="space-y-2">
+                                      <div className="flex items-center gap-2">
+                                        <Loader2 className="size-4 animate-spin text-[var(--scheme)]" />
+                                        <span className="text-sm font-semibold text-[var(--ink)]">Loading {job.product_name ?? "job"} details…</span>
+                                      </div>
+                                      <Skeleton className="h-3.5 w-64" />
+                                    </div>
+                                    <Skeleton className="h-8 w-20 rounded-lg" />
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                    <Skeleton className="h-14 rounded-lg" />
+                                    <Skeleton className="h-14 rounded-lg" />
+                                    <Skeleton className="h-14 rounded-lg" />
+                                    <Skeleton className="h-14 rounded-lg" />
+                                  </div>
+                                  <div className="grid gap-4 lg:grid-cols-12">
+                                    <div className="space-y-3 lg:col-span-4">
+                                      <Skeleton className="h-44 rounded-xl" />
+                                      <Skeleton className="h-24 rounded-xl" />
+                                    </div>
+                                    <div className="lg:col-span-8">
+                                      <Skeleton className="h-72 rounded-xl" />
+                                    </div>
+                                  </div>
+                                </div>
+                              ) : isSelected && selected ? (
+          <section className={cn("relative z-10 @container space-y-5 rounded-xl border border-[var(--line-strong)] bg-[var(--surface-2)] p-4 sm:p-6 text-[var(--ink)] animate-fade-in", held && "pointer-events-none")}>
+            {/* Header Strip */}
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--line)] pb-4">
+              <div className="min-w-0 flex-1 cursor-pointer" onClick={() => void toggle(selected.id)}>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="text-lg font-semibold text-[var(--ink)]">{selected.product_name}</h2>
                   <StatusBadge status={selected.status} />
-                  <span className="text-xs font-semibold text-gray-700" style={selected.current_operation_name && (selected.status === "in_progress" || selected.status === "active") ? { color: stageInk(selected.current_operation_name) } : undefined}>{currentStage(selected)}</span>
-                </div>
-                <p className="mt-1 text-xs text-gray-800">
-                  Started {localStamp(selected.created_at)}
-                  {selected.created_by_name ? ` · ${selected.created_by_name}` : ""}
-                </p>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-800">
-                  <span className="flex items-center gap-1">
-                    <Clock className="size-3.5 text-gray-700" />
-                    {durationLabel(selected.estimated_minutes || 0)}
-                    {selected.assigned_user_name ? ` · Assigned to ${selected.assigned_user_name}` : ""}
-                    {selected.due_at ? ` · Due ${localStamp(selected.due_at)}` : ""}
+                  <span
+                    className="rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 py-0.5 text-xs font-medium text-[var(--ink-muted)]"
+                    style={selected.current_operation_name && (selected.status === "in_progress" || selected.status === "active") ? { color: stageInk(selected.current_operation_name) } : undefined}
+                  >
+                    {currentStage(selected)}
                   </span>
-                  <span>Target {quantityLabel(selected.quantity)}</span>
-                  {selected.events[0] ? (
-                    <span className="font-medium text-gray-900">
-                      Latest · {localStamp(selected.events[0].at)} · {selected.events[0].user_name}
-                    </span>
-                  ) : priorFinish ? (
-                    <span className="font-medium text-gray-900">
-                      Latest · {localStamp(priorFinish.completed_at)} · {departmentLabel(priorFinish.operation_name) || "Stage"} finished
-                    </span>
-                  ) : null}
                 </div>
+                <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--ink-muted)]">
+                  <span>Started {localStamp(selected.created_at)}{selected.created_by_name ? ` · ${selected.created_by_name}` : ""}</span>
+                  {selected.assigned_user_name ? <span>· Assigned to <strong className="text-[var(--ink)]">{selected.assigned_user_name}</strong></span> : null}
+                  {selected.due_at ? <span>· Due {localStamp(selected.due_at)}</span> : null}
+                  {selected.events[0] ? (
+                    <span>· Latest: {localStamp(selected.events[0].at)} ({selected.events[0].user_name})</span>
+                  ) : priorFinish ? (
+                    <span>· Latest: {localStamp(priorFinish.completed_at)} ({departmentLabel(priorFinish.operation_name) || "Stage"} finished)</span>
+                  ) : null}
+                </p>
               </div>
-              {user?.role_name === "super_admin" && selected.status !== "completed" && selected.status !== "cancelled" ? (
+              <div className="flex items-center gap-2">
+                {user?.role_name === "super_admin" && selected.status !== "completed" && selected.status !== "cancelled" ? (
+                  <button
+                    type="button"
+                    className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-2 text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
+                    aria-label="Edit job"
+                    onClick={(event) => beginEdit(selected, event)}
+                  >
+                    <Pencil className="size-3.5" />
+                  </button>
+                ) : null}
                 <button
                   type="button"
-                  className="rounded-lg border border-gray-300 bg-white p-1.5 text-gray-700 hover:bg-gray-50"
-                  aria-label="Edit job"
-                  onClick={(event) => beginEdit(selected, event)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
+                  onClick={() => void toggle(selected.id)}
                 >
-                  <Pencil className="size-3.5" />
+                  <ChevronUp className="size-3.5" />
+                  Collapse
                 </button>
-              ) : null}
+              </div>
             </div>
 
-            <div className="grid items-start gap-4 @min-[640px]:grid-cols-[12.5rem_minmax(0,1fr)] @min-[860px]:grid-cols-[12.5rem_minmax(0,1fr)_minmax(0,1fr)]">
-              <div className="rounded-xl border border-gray-300 bg-white p-3">
-                <p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-gray-800">Workflow</p>
-                <WorkflowCurve stages={selected.stages} />
-                {selected.status === "awaiting_approval" ? (
-                  <p className="mt-2 text-[10px] font-medium text-amber-700">Waiting for approval</p>
-                ) : null}
-                {selected.stages.some((stage) => stageDone(stage.status)) &&
-                (selected.status === "in_progress" || selected.status === "awaiting_approval") &&
-                (can("edit_inventory") || can("approve_jobs") || selected.stages.some((stage) => stage.assigned_user_id === user?.id)) ? (
-                  <form
-                    className="mt-3 space-y-1.5"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      void act("/revert", { note: revertNote }).then((ok) => {
-                        if (ok) setRevertNote("")
-                      })
-                    }}
-                  >
-                    <Input
-                      className="h-8 text-xs"
-                      value={revertNote}
-                      placeholder="Why step back?"
-                      onChange={(event) => setRevertNote(event.target.value)}
-                    />
-                    <Button type="submit" disabled={held || busy || revertNote.trim().length < 3} variant="outline" size="sm" className="h-8 w-full rounded-lg text-xs">
-                      <Undo2 className="mr-1 size-3.5" />
-                      Step back
-                    </Button>
-                  </form>
-                ) : null}
+            {/* 4 Clean Summary Metric Chips */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5">
+                <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--ink-soft)]">Target Qty</p>
+                <p className="mt-1 text-base font-semibold tabular-nums text-[var(--ink)]">{quantityLabel(selected.quantity)}</p>
               </div>
+              <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5">
+                <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--ink-soft)]">Pieces Here</p>
+                <p className="mt-1 text-base font-semibold tabular-nums text-[var(--ink)]">{selected.pieces_here ?? selected.good_quantity ?? "0"}</p>
+              </div>
+              <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5">
+                <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--ink-soft)]">Sheets (Held / Taken / Rem)</p>
+                <p className="mt-1 text-sm font-semibold tabular-nums text-[var(--ink)]">
+                  {selected.sheets_held ?? "0"} / {selected.sheets_taken ?? "0"} / {selected.remnant_returned ?? "0"}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5">
+                <p className="text-[10px] font-medium uppercase tracking-wider text-[var(--ink-soft)]">Est. Duration</p>
+                <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-[var(--ink)]">
+                  <Clock className="size-3.5 text-[var(--ink-soft)]" />
+                  {durationLabel(selected.estimated_minutes || 0)}
+                </p>
+              </div>
+            </div>
 
-              <div className="min-w-0 rounded-xl border border-gray-300 bg-white p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-800">Latest updates</p>
-                {selected.events.length === 0 && !selected.stages.some((stage) => stage.completed_at) ? (
-                  <p className="mt-3 text-xs text-gray-400">Moves from here on record the person and the time.</p>
-                ) : (
-                  <ul className="mt-2 space-y-2.5">
-                    {selected.events.map((event, index) => (
-                      <li key={`${event.at}-${index}`} className="border-b border-gray-300 pb-2 last:border-0">
-                        <p className="text-[11px] font-medium text-gray-900">
-                          {localStamp(event.at)} · {event.user_name}
-                        </p>
-                        <p className="text-xs leading-snug text-gray-900">{event.detail}</p>
-                        {event.worker ? (
-                          <p className="text-[11px] font-semibold" style={{ color: stageInk(event.stage ?? "") }}>Done by {event.worker}</p>
-                        ) : null}
-                      </li>
-                    ))}
-                    {selected.events.length === 0
-                      ? [...selected.stages]
-                          .reverse()
-                          .filter((stage) => stage.completed_at)
-                          .map((stage) => (
-                            <li key={stage.id} className="border-b border-gray-300 pb-2 last:border-0">
-                              <p className="text-[11px] font-medium text-gray-900">{localStamp(stage.completed_at)}</p>
-                              <p className="text-xs leading-snug text-gray-800">
-                                {departmentLabel(stage.operation_name) || "Stage"} finished
-                                {stage.polish_type ? ` (${stage.polish_type})` : ""}
+            {(active?.sends ?? []).some((row) => Number(row.still_out) > 0) ? (
+              <p className="rounded-lg border border-amber-300/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+                Outside at vendor: {(active?.sends ?? [])
+                  .filter((row) => Number(row.still_out) > 0)
+                  .map((row) => `${row.still_out} at ${row.supplier_name}`)
+                  .join(", ")}
+              </p>
+            ) : null}
+
+            {/* 12-Column Asymmetrical Workspace: Context (4 cols) + Stage Actions (8 cols) */}
+            <div className="grid items-start gap-5 lg:grid-cols-12">
+              {/* Left 4 Columns: Workflow Route, Materials, History/Variances */}
+              <div className="space-y-4 lg:col-span-4">
+                <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
+                  <p className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-soft)]">Workflow Route</p>
+                  <WorkflowCurve stages={selected.stages} />
+                  {selected.status === "awaiting_approval" ? (
+                    <p className="mt-2.5 text-xs font-medium text-amber-300">Waiting for approval</p>
+                  ) : null}
+                  {selected.stages.some((stage) => stageDone(stage.status)) &&
+                  (selected.status === "in_progress" || selected.status === "awaiting_approval") &&
+                  (can("edit_inventory") || can("approve_jobs") || selected.stages.some((stage) => stage.assigned_user_id === user?.id)) ? (
+                    <form
+                      className="mt-4 space-y-2 border-t border-[var(--line)] pt-3"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        void act("/revert", { note: revertNote }).then((ok) => {
+                          if (ok) setRevertNote("")
+                        })
+                      }}
+                    >
+                      <Input
+                        className="h-8 text-xs"
+                        value={revertNote}
+                        placeholder="Why step back?"
+                        onChange={(event) => setRevertNote(event.target.value)}
+                      />
+                      <Button type="submit" disabled={held || busy || revertNote.trim().length < 3} variant="outline" size="sm" className="h-8 w-full rounded-lg text-xs">
+                        <Undo2 className="mr-1 size-3.5" />
+                        Step back stage
+                      </Button>
+                    </form>
+                  ) : null}
+                </div>
+
+                {/* Materials Card */}
+                <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
+                  <div className="mb-2.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-soft)]">
+                    <Boxes className="size-3.5 text-[var(--scheme)]" />
+                    <span>Materials</span>
+                  </div>
+                  <div className="space-y-2 text-xs">
+                    {selected.inputs.length === 0 ? (
+                      <p className="text-[var(--ink-soft)]">No materials attached to this job.</p>
+                    ) : (
+                      selected.inputs.map((input) => (
+                        <div key={input.id} className="flex items-center justify-between gap-2 border-b border-[var(--line)] py-1.5 last:border-0">
+                          <span className="font-medium text-[var(--ink)]">
+                            {input.item_name}
+                            {input.kind === "sheet" && Number(input.taken_quantity || 0) > 0 ? ` · taken ${input.taken_quantity}, held ${input.held_quantity ?? "0"}` : ""}
+                          </span>
+                          {can("approve_jobs") && (selected.status === "in_progress" || selected.status === "awaiting_approval") ? (
+                            <label className="flex items-center gap-1.5 text-[var(--ink-soft)]">
+                              Plan
+                              <Input
+                                className="h-7 w-16 text-xs"
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={plans[input.id] ?? input.planned_quantity}
+                                onChange={(event) => setPlans({ ...plans, [input.id]: event.target.value })}
+                              />
+                            </label>
+                          ) : (
+                            <span className="text-[var(--ink-muted)]">
+                              <strong className="text-[var(--ink)]">{input.planned_quantity}</strong>
+                              {input.available != null ? <span className="text-[var(--ink-soft)]"> · free {input.available}</span> : null}
+                            </span>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  {can("approve_jobs") &&
+                  selected.inputs.length > 0 &&
+                  (selected.status === "in_progress" || selected.status === "awaiting_approval") ? (
+                    <form
+                      className="mt-3 flex gap-2 border-t border-[var(--line)] pt-3"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        void act("/requirements", {
+                          note: planNote,
+                          inputs: selected.inputs.map((input) => ({
+                            input_id: input.id,
+                            planned_quantity: plans[input.id] ?? input.planned_quantity,
+                          })),
+                        }).then((ok) => {
+                          if (ok) setPlanNote("")
+                        })
+                      }}
+                    >
+                      <Input
+                        className="h-8 text-xs"
+                        value={planNote}
+                        placeholder="Reason for change"
+                        onChange={(event) => setPlanNote(event.target.value)}
+                      />
+                      <Button type="submit" disabled={held || busy || planNote.trim().length < 3} size="sm" variant="outline" className="h-8 shrink-0 rounded-lg text-xs">
+                        Update
+                      </Button>
+                    </form>
+                  ) : null}
+                </div>
+
+                {/* Activity & Variances Tabbed Card */}
+                <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
+                  <div className="mb-3 flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-1">
+                    <button
+                      type="button"
+                      className={cn(
+                        "flex-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                        detailTab === "updates" ? "bg-[var(--scheme)] text-[var(--scheme-fg)]" : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                      )}
+                      onClick={() => setDetailTab("updates")}
+                    >
+                      Updates ({selected.events.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={cn(
+                        "flex-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                        detailTab === "variance" ? "bg-[var(--scheme)] text-[var(--scheme-fg)]" : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                      )}
+                      onClick={() => setDetailTab("variance")}
+                    >
+                      Waste / Extra ({selected.variances.length})
+                    </button>
+                  </div>
+
+                  {detailTab === "updates" ? (
+                    selected.events.length === 0 && !selected.stages.some((stage) => stage.completed_at) ? (
+                      <p className="text-xs text-[var(--ink-soft)]">Stage moves from here on record the person and time.</p>
+                    ) : (
+                      <ul className="max-h-60 space-y-2.5 overflow-y-auto custom-scroll pr-1">
+                        {selected.events.map((event, index) => (
+                          <li key={`${event.at}-${index}`} className="border-b border-[var(--line)] pb-2 last:border-0">
+                            <p className="text-[11px] text-[var(--ink-soft)]">
+                              {localStamp(event.at)} · {event.user_name}
+                            </p>
+                            <p className="text-xs leading-snug text-[var(--ink)]">{event.detail}</p>
+                            {event.worker ? (
+                              <p className="text-[11px] font-semibold" style={{ color: stageInk(event.stage ?? "") }}>Done by {event.worker}</p>
+                            ) : null}
+                          </li>
+                        ))}
+                        {selected.events.length === 0
+                          ? [...selected.stages]
+                              .reverse()
+                              .filter((stage) => stage.completed_at)
+                              .map((stage) => (
+                                <li key={stage.id} className="border-b border-[var(--line)] pb-2 last:border-0">
+                                  <p className="text-[11px] text-[var(--ink-soft)]">{localStamp(stage.completed_at)}</p>
+                                  <p className="text-xs leading-snug text-[var(--ink)]">
+                                    {departmentLabel(stage.operation_name) || "Stage"} finished
+                                    {stage.polish_type ? ` (${stage.polish_type})` : ""}
+                                  </p>
+                                </li>
+                              ))
+                          : null}
+                      </ul>
+                    )
+                  ) : (
+                    <div className="space-y-3">
+                      {selected.variances.length === 0 ? (
+                        <p className="text-xs text-[var(--ink-soft)]">Nothing logged beyond the plan.</p>
+                      ) : (
+                        <ul className="space-y-2">
+                          {selected.variances.map((row, index) => (
+                            <li key={`${row.at}-${index}`} className="text-xs border-b border-[var(--line)] pb-2 last:border-0">
+                              <p className="font-medium text-[var(--ink)]">
+                                <span
+                                  className={cn(
+                                    "mr-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold",
+                                    row.kind === "extra_made"
+                                      ? "tone tone-emerald"
+                                      : row.kind === "extra_used"
+                                        ? "tone tone-amber"
+                                        : "tone tone-rose",
+                                  )}
+                                >
+                                  {row.kind === "extra_made" ? "Extra made" : row.kind === "extra_used" ? "Extra used" : "Wasted"}
+                                </span>
+                                {row.quantity} {row.item_name}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-[var(--ink-soft)]">
+                                {localStamp(row.at)} · {row.user_name}
+                                {row.stage ? ` · ${row.stage}` : ""}
                               </p>
                             </li>
-                          ))
-                      : null}
-                  </ul>
-                )}
-              </div>
-
-              <div className="min-w-0 rounded-xl border border-gray-300 bg-white p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-gray-800">Used, wasted, extra</p>
-                {selected.variances.length === 0 ? (
-                  <p className="mt-3 text-xs text-gray-400">Nothing logged beyond the plan.</p>
-                ) : (
-                  <ul className="mt-2 space-y-2">
-                    {selected.variances.map((row, index) => (
-                      <li key={`${row.at}-${index}`} className="text-xs">
-                        <p className="font-medium text-gray-900">
-                          <span
-                            className={cn(
-                              "mr-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
-                              row.kind === "extra_made"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : row.kind === "extra_used"
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-rose-100 text-rose-800",
-                            )}
+                          ))}
+                        </ul>
+                      )}
+                      {(selected.status === "in_progress" || selected.status === "awaiting_approval") &&
+                      (can("edit_inventory") || can("approve_jobs") || selected.stages.some((stage) => stage.assigned_user_id === user?.id)) ? (
+                        <form
+                          className="grid grid-cols-2 gap-2 border-t border-[var(--line)] pt-3"
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            void act("/variances", variance).then((ok) => {
+                              if (ok) setVariance({ kind: "waste", item_name: "", quantity: "", note: "" })
+                            })
+                          }}
+                        >
+                          <select
+                            className="col-span-2 h-8 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-2 text-xs text-[var(--ink)]"
+                            value={variance.kind}
+                            onChange={(event) => setVariance({ ...variance, kind: event.target.value })}
                           >
-                            {row.kind === "extra_made" ? "Extra made" : row.kind === "extra_used" ? "Extra used" : "Wasted"}
-                          </span>
-                          {row.quantity} {row.item_name}
-                        </p>
-                        <p className="text-[11px] font-medium text-gray-900">
-                          {localStamp(row.at)} · {row.user_name}
-                          {row.stage ? ` · ${row.stage}` : ""}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {(selected.status === "in_progress" || selected.status === "awaiting_approval") &&
-                (can("edit_inventory") || can("approve_jobs") || selected.stages.some((stage) => stage.assigned_user_id === user?.id)) ? (
-                  <form
-                    className="mt-3 grid grid-cols-2 gap-1.5"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      void act("/variances", variance).then((ok) => {
-                        if (ok) setVariance({ kind: "waste", item_name: "", quantity: "", note: "" })
-                      })
-                    }}
-                  >
-                    <select
-                      className="col-span-2 h-8 rounded-lg border border-gray-200 bg-white px-2 text-xs text-gray-800"
-                      value={variance.kind}
-                      onChange={(event) => setVariance({ ...variance, kind: event.target.value })}
-                    >
-                      <option value="waste">Wasted</option>
-                      <option value="extra_used">Used more than planned</option>
-                      <option value="extra_made">Made extra</option>
-                    </select>
-                    <Input
-                      className="h-8 text-xs"
-                      placeholder="Item"
-                      value={variance.item_name}
-                      onChange={(event) => setVariance({ ...variance, item_name: event.target.value })}
-                    />
-                    <Input
-                      className="h-8 text-xs"
-                      type="number"
-                      min="0.01"
-                      step="any"
-                      placeholder="Qty"
-                      value={variance.quantity}
-                      onChange={(event) => setVariance({ ...variance, quantity: event.target.value })}
-                    />
-                    <Input
-                      className="col-span-2 h-8 text-xs"
-                      placeholder="What happened"
-                      value={variance.note}
-                      onChange={(event) => setVariance({ ...variance, note: event.target.value })}
-                    />
-                    <Button
-                      type="submit"
-                      disabled={held || busy || variance.note.trim().length < 3 || !variance.item_name.trim() || !variance.quantity}
-                      size="sm"
-                      variant="outline"
-                      className="col-span-2 h-8 rounded-lg text-xs"
-                    >
-                      Log it
-                    </Button>
-                  </form>
-                ) : null}
-              </div>
-            </div>
-
-            <p className="text-xs text-gray-600">
-              Sheets still held {selected.sheets_held ?? "0"}. Sheets taken {selected.sheets_taken ?? "0"}. Remnant returned {selected.remnant_returned ?? "0"}. Pieces at this stage {selected.pieces_here ?? selected.good_quantity ?? "0"}.
-              {(active?.sends ?? []).some((row) => Number(row.still_out) > 0)
-                ? ` Outside ${(active?.sends ?? [])
-                    .filter((row) => Number(row.still_out) > 0)
-                    .map((row) => `${row.still_out} at ${row.supplier_name}`)
-                    .join(", ")}.`
-                : ""}
-            </p>
-            <div>
-              <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-700">
-                <Boxes className="size-3.5 text-green-600" />
-                <span>Materials for this stage</span>
-              </div>
-              <div className="overflow-hidden rounded-xl border border-gray-300 bg-white">
-                <div className="space-y-1.5 p-3 text-xs">
-                  {selected.inputs.length === 0 ? (
-                    <p className="text-gray-400">No materials on this job.</p>
-                  ) : (
-                    selected.inputs.map((input) => (
-                      <div key={input.id} className="flex items-center justify-between gap-3 border-b border-gray-100 py-1.5 last:border-0">
-                        <span className="font-medium text-gray-900">
-                          {input.item_name}
-                          {input.kind === "sheet" && Number(input.taken_quantity || 0) > 0 ? ` · taken ${input.taken_quantity}, still held ${input.held_quantity ?? "0"}` : ""}
-                        </span>
-                        {can("approve_jobs") && (selected.status === "in_progress" || selected.status === "awaiting_approval") ? (
-                          <label className="flex items-center gap-2 text-gray-500">
-                            Planned
-                            <Input
-                              className="h-7 w-20 text-xs"
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={plans[input.id] ?? input.planned_quantity}
-                              onChange={(event) => setPlans({ ...plans, [input.id]: event.target.value })}
-                            />
-                          </label>
-                        ) : (
-                          <span className="text-gray-600">
-                            Planned <strong className="text-gray-900">{input.planned_quantity}</strong>
-                            {input.available != null ? <span className="text-gray-400"> · free {input.available}</span> : null}
-                          </span>
-                        )}
-                      </div>
-                    ))
+                            <option value="waste">Wasted</option>
+                            <option value="extra_used">Used more than planned</option>
+                            <option value="extra_made">Made extra</option>
+                          </select>
+                          <Input
+                            className="h-8 text-xs"
+                            placeholder="Item"
+                            value={variance.item_name}
+                            onChange={(event) => setVariance({ ...variance, item_name: event.target.value })}
+                          />
+                          <Input
+                            className="h-8 text-xs"
+                            type="number"
+                            min="0.01"
+                            step="any"
+                            placeholder="Qty"
+                            value={variance.quantity}
+                            onChange={(event) => setVariance({ ...variance, quantity: event.target.value })}
+                          />
+                          <Input
+                            className="col-span-2 h-8 text-xs"
+                            placeholder="What happened"
+                            value={variance.note}
+                            onChange={(event) => setVariance({ ...variance, note: event.target.value })}
+                          />
+                          <Button
+                            type="submit"
+                            disabled={held || busy || variance.note.trim().length < 3 || !variance.item_name.trim() || !variance.quantity}
+                            size="sm"
+                            variant="outline"
+                            className="col-span-2 h-8 rounded-lg text-xs"
+                          >
+                            Log variance
+                          </Button>
+                        </form>
+                      ) : null}
+                    </div>
                   )}
                 </div>
               </div>
-              {can("approve_jobs") &&
-              selected.inputs.length > 0 &&
-              (selected.status === "in_progress" || selected.status === "awaiting_approval") ? (
-                <form
-                  className="mt-2 flex gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    void act("/requirements", {
-                      note: planNote,
-                      inputs: selected.inputs.map((input) => ({
-                        input_id: input.id,
-                        planned_quantity: plans[input.id] ?? input.planned_quantity,
-                      })),
-                    }).then((ok) => {
-                      if (ok) setPlanNote("")
-                    })
-                  }}
-                >
-                  <Input
-                    className="h-8 text-xs"
-                    value={planNote}
-                    placeholder="Why the requirement changed"
-                    onChange={(event) => setPlanNote(event.target.value)}
-                  />
-                  <Button type="submit" disabled={held || busy || planNote.trim().length < 3} size="sm" variant="outline" className="h-8 shrink-0 rounded-lg text-xs">
-                    Update requirements
-                  </Button>
-                </form>
-              ) : null}
-            </div>
 
-            {/* Operator Actions */}
-            <div className="pt-3 border-t border-gray-100 flex flex-wrap gap-2">
-              {selected.status === "pending" ? (
-                <Button
-                  type="button"
-                  className="rounded-xl bg-green-600 font-semibold text-white shadow-sm shadow-green-600/20 hover:bg-green-700 transition-all"
-                  onClick={() => void act("/start")}
-                >
-                  <Factory className="mr-1.5 size-4" />
-                  Start Production & Hold Stock
-                </Button>
-              ) : null}
+              {/* Right 8 Columns: Active Stage Action Desk */}
+              <div className="space-y-4 lg:col-span-8">
+                <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-3.5">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-soft)]">Stage Workspace</p>
+                      <h3 className="mt-0.5 text-base font-semibold text-[var(--ink)]">{currentStage(selected)}</h3>
+                    </div>
 
-              {active && (active.assigned_user_id === user?.id || can("edit_inventory")) ? (
-                <>
-                  {active.operation_id ? (
-                    <MultiWorkerPicker
-                      operationId={active.operation_id}
-                      value={stageWorkers}
-                      onChange={(ids) => {
-                        setStageWorkers(ids)
-                      }}
-                    />
-                  ) : null}
-                  <label className="grid gap-1 text-xs font-semibold text-gray-700">
-                    Good qty
-                    <Input className="h-9 w-24" type="number" min="0" step="any" value={stageQty} onChange={(event) => setStageQty(event.target.value)} />
-                  </label>
-                  <label className="grid gap-1 text-xs font-semibold text-gray-700">
-                    Scrap
-                    <Input className="h-9 w-24" type="number" min="0" step="any" value={stageScrap} onChange={(event) => setStageScrap(event.target.value)} />
-                  </label>
-                  {active.operation_name?.toLowerCase() === "polishing" ? (
-                    <div className="flex gap-2">
+                    {active && (active.assigned_user_id === user?.id || can("edit_inventory")) ? (
+                      <div className="flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-1">
+                        <button
+                          type="button"
+                          className={cn(
+                            "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                            stageMode === "desk" ? "bg-[var(--scheme)] text-[var(--scheme-fg)]" : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                          )}
+                          onClick={() => setStageMode("desk")}
+                        >
+                          Stage Desk
+                        </button>
+                        <button
+                          type="button"
+                          className={cn(
+                            "rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                            stageMode === "quick" ? "bg-[var(--scheme)] text-[var(--scheme-fg)]" : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                          )}
+                          onClick={() => setStageMode("quick")}
+                        >
+                          Quick Complete
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {selected.status === "pending" ? (
+                    <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-4 flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--ink)]">Ready to begin production</p>
+                        <p className="text-xs text-[var(--ink-muted)]">Hold required materials and open the first stage.</p>
+                      </div>
                       <Button
                         type="button"
-                        disabled={stageWorkers.length === 0}
-                        className="rounded-xl bg-blue-600 text-white hover:bg-blue-700 shadow-sm"
-                        onClick={() => void act(`/stages/${active.id}/complete`, { polish_type: "dry", worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" })}
+                        onClick={() => void act("/start")}
                       >
-                        Finish Dry Polish
-                      </Button>
-                      <Button
-                        type="button"
-                        disabled={stageWorkers.length === 0}
-                        className="rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm"
-                        onClick={() => void act(`/stages/${active.id}/complete`, { polish_type: "wet", worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" })}
-                      >
-                        Finish Wet Polish
+                        <Factory className="mr-1.5 size-4" />
+                        Start Production & Hold Stock
                       </Button>
                     </div>
-                  ) : (
-                    <Button
-                      type="button"
-                      disabled={stageWorkers.length === 0}
-                      className="rounded-xl bg-green-600 font-semibold text-white shadow-sm shadow-green-600/20 hover:bg-green-700 transition-all"
-                      onClick={() => void act(`/stages/${active.id}/complete`, { worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" })}
-                    >
-                      <CheckCircle2 className="mr-1.5 size-4" />
-                      Mark Stage Complete
-                    </Button>
-                  )}
-                </>
-              ) : null}
-            {active && active.operation_id && (selected.status === "pending" || selected.status === "in_progress") && (active.assigned_user_id === user?.id || can("edit_inventory")) ? (
-              <div className="border-t border-gray-100 pt-3">
-                <StageDesk
-                  jobId={selected.id}
-                  jobStatus={selected.status}
-                  quantity={selected.quantity}
-                  remaining={String(Math.max(0, Number(selected.quantity) - Number(active.good_quantity || 0) - Number(active.outside_quantity || 0)))}
-                  busy={held || busy}
-                  inputs={selected.inputs.map((input) => ({
-                    input_id: input.id,
-                    item_name: input.item_name || "Item",
-                    planned_quantity: input.planned_quantity,
-                    kind: input.kind,
-                    taken_quantity: input.taken_quantity,
-                  }))}
-                  stage={{ ...active, operation_id: active.operation_id }}
-                  post={async (path, body) => {
-                    const suffix = path.replace(`/api/production-jobs/${selected.id}`, "")
-                    return act(suffix, body)
-                  }}
-                />
-              </div>
-            ) : null}
+                  ) : null}
 
-              {selected.status === "awaiting_approval" && can("approve_jobs") ? (
-                <div className="w-full text-xs text-gray-600">
-                  Good recorded {selected.good_quantity ?? "0"} · scrap {selected.scrap_quantity ?? "0"}
-                  {selected.problem_reason ? ` · problem: ${selected.problem_reason}` : ""}
-                  {selected.inputs.some((input) => input.kind === "sheet" && Number(input.taken_quantity || 0) > 0)
-                    ? " Sheets already taken are not deducted again."
-                    : ""}
-                <form
-                  className="flex flex-wrap items-end gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    const made = new FormData(event.currentTarget).get("produced")
-                    void act("/approve", {
-                      produced_quantity: String(made || "0"),
-                      inputs: selected.inputs.map((input) => ({
-                        input_id: input.id,
-                        actual_quantity: Number(input.taken_quantity || 0) > 0 ? input.taken_quantity : input.planned_quantity,
-                        wastage_quantity: "0",
-                      })),
-                    })
-                  }}
-                >
-                  <label className="grid gap-1 text-xs font-semibold text-gray-700">
-                    Pieces produced
-                    <Input name="produced" type="number" min="0" step="any" required defaultValue={String(Number(selected.quantity))} className="h-9 w-28" />
-                  </label>
-                  <Button type="submit" className="rounded-xl bg-green-600 font-semibold text-white">
-                    <CheckCircle2 className="mr-1.5 size-4" />
-                    Approve Finished Output
-                  </Button>
-                </form>
+                  {active && (active.assigned_user_id === user?.id || can("edit_inventory")) ? (
+                    stageMode === "desk" && active.operation_id && (selected.status === "pending" || selected.status === "in_progress") ? (
+                      <StageDesk
+                        jobId={selected.id}
+                        jobStatus={selected.status}
+                        quantity={selected.quantity}
+                        remaining={String(Math.max(0, Number(selected.quantity) - Number(active.good_quantity || 0) - Number(active.outside_quantity || 0)))}
+                        busy={held || busy}
+                        inputs={selected.inputs.map((input) => ({
+                          input_id: input.id,
+                          item_name: input.item_name || "Item",
+                          planned_quantity: input.planned_quantity,
+                          kind: input.kind,
+                          taken_quantity: input.taken_quantity,
+                        }))}
+                        stage={{ ...active, operation_id: active.operation_id }}
+                        post={async (path, body) => {
+                          const suffix = path.replace(`/api/production-jobs/${selected.id}`, "")
+                          return act(suffix, body)
+                        }}
+                      />
+                    ) : (
+                      <div className="space-y-4 rounded-xl border border-[var(--line)] bg-[var(--surface-2)]/60 p-4">
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          Select up to 3 workers and complete this entire stage in one action.
+                        </p>
+                        {active.operation_id ? (
+                          <MultiWorkerPicker
+                            operationId={active.operation_id}
+                            value={stageWorkers}
+                            onChange={(ids) => setStageWorkers(ids)}
+                          />
+                        ) : null}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="grid gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
+                            Good qty
+                            <Input className="h-10" type="number" min="0" step="any" value={stageQty} onChange={(event) => setStageQty(event.target.value)} />
+                          </label>
+                          <label className="grid gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
+                            Scrap qty
+                            <Input className="h-10" type="number" min="0" step="any" value={stageScrap} onChange={(event) => setStageScrap(event.target.value)} />
+                          </label>
+                        </div>
+                        {active.operation_name?.toLowerCase() === "polishing" ? (
+                          <div className="flex flex-wrap gap-2.5 pt-1">
+                            <Button
+                              type="button"
+                              disabled={stageWorkers.length === 0}
+                              onClick={() => void act(`/stages/${active.id}/complete`, { polish_type: "dry", worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" })}
+                            >
+                              Finish Dry Polish
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={stageWorkers.length === 0}
+                              onClick={() => void act(`/stages/${active.id}/complete`, { polish_type: "wet", worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" })}
+                            >
+                              Finish Wet Polish
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            disabled={stageWorkers.length === 0}
+                            onClick={() => void act(`/stages/${active.id}/complete`, { worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" })}
+                          >
+                            <CheckCircle2 className="mr-1.5 size-4" />
+                            Mark Stage Complete
+                          </Button>
+                        )}
+                      </div>
+                    )
+                  ) : null}
+
+                  {selected.status === "awaiting_approval" && can("approve_jobs") ? (
+                    <div className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-4 text-xs text-[var(--ink-muted)]">
+                      <p>
+                        Good recorded <strong className="text-[var(--ink)]">{selected.good_quantity ?? "0"}</strong> · scrap <strong className="text-[var(--ink)]">{selected.scrap_quantity ?? "0"}</strong>
+                        {selected.problem_reason ? ` · problem: ${selected.problem_reason}` : ""}
+                        {selected.inputs.some((input) => input.kind === "sheet" && Number(input.taken_quantity || 0) > 0)
+                          ? " · Sheets already taken are not deducted again."
+                          : ""}
+                      </p>
+                      <form
+                        className="flex flex-wrap items-end gap-3"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          const made = new FormData(event.currentTarget).get("produced")
+                          void act("/approve", {
+                            produced_quantity: String(made || "0"),
+                            inputs: selected.inputs.map((input) => ({
+                              input_id: input.id,
+                              actual_quantity: Number(input.taken_quantity || 0) > 0 ? input.taken_quantity : input.planned_quantity,
+                              wastage_quantity: "0",
+                            })),
+                          })
+                        }}
+                      >
+                        <label className="grid gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
+                          Pieces produced
+                          <Input name="produced" type="number" min="0" step="any" required defaultValue={String(Number(selected.quantity))} className="h-10 w-32" />
+                        </label>
+                        <Button type="submit" className="h-10">
+                          <CheckCircle2 className="mr-1.5 size-4" />
+                          Approve Finished Output
+                        </Button>
+                      </form>
+                    </div>
+                  ) : null}
+
+                  {selected.status === "completed" || selected.status === "cancelled" ? (
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      This job is {selected.status}. No further floor actions are needed.
+                    </p>
+                  ) : null}
+
+                  {/* Collapsible Cancel Job Section */}
+                  {(can("approve_jobs") || can("edit_inventory")) &&
+                  selected.status !== "completed" &&
+                  selected.status !== "cancelled" ? (
+                    <div className="border-t border-[var(--line)] pt-3">
+                      {!showCancel ? (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-[var(--ink-soft)] hover:text-[var(--money-down)]"
+                          onClick={() => setShowCancel(true)}
+                        >
+                          Need to cancel this job?
+                        </button>
+                      ) : (
+                        <form
+                          className="flex flex-wrap items-center gap-2"
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            void act("/cancel", { reason: cancelReason, produced_quantity: "0", inputs: [] })
+                          }}
+                        >
+                          <Input
+                            className="h-9 flex-1 min-w-48 text-xs"
+                            value={cancelReason}
+                            placeholder="Reason for job cancellation..."
+                            onChange={(event) => setCancelReason(event.target.value)}
+                          />
+                          <Button type="submit" disabled={held || busy} variant="destructive" size="sm" className="h-9 shrink-0">
+                            <XCircle className="mr-1 size-3.5" />
+                            Confirm Cancel
+                          </Button>
+                          <Button type="button" variant="ghost" size="sm" className="h-9" onClick={() => setShowCancel(false)}>
+                            Keep
+                          </Button>
+                        </form>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
-              ) : null}
-
-            {/* Cancel Job Form */}
-            {(can("approve_jobs") || can("edit_inventory")) &&
-            selected.status !== "completed" &&
-            selected.status !== "cancelled" ? (
-              <form
-                className="mt-4 flex gap-2 border-t border-gray-100 pt-3"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  void act("/cancel", { reason: cancelReason, produced_quantity: "0", inputs: [] })
-                }}
-              >
-                <Input
-                  className="text-xs bg-white border-gray-200 text-gray-900 placeholder:text-gray-400"
-                  value={cancelReason}
-                  placeholder="Reason for job cancellation..."
-                  onChange={(event) => setCancelReason(event.target.value)}
-                />
-                <Button type="submit" disabled={held || busy} variant="destructive" size="sm" className="rounded-xl shrink-0">
-                  <XCircle className="mr-1 size-3.5" />
-                  Cancel Job
-                </Button>
-              </form>
-            ) : null}
+              </div>
             </div>
           </section>
                               ) : null}

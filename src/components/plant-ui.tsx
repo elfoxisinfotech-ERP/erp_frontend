@@ -88,21 +88,21 @@ export function PageTitle({
                 type="button"
                 aria-label={`About ${title}`}
                 aria-expanded={guideOpen}
-                className="grid size-4 place-items-center rounded-full border border-gray-300/80 bg-white/70 text-gray-400 opacity-50 transition hover:opacity-100 hover:text-gray-600"
+                className="grid size-4 place-items-center rounded-full border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-soft)] opacity-70 transition hover:opacity-100 hover:text-[var(--ink)]"
                 onClick={() => setGuideOpen((open) => !open)}
               >
                 <Info className="size-2.5" />
               </button>
               {guideOpen ? (
-                <div className="absolute top-full left-0 z-30 mt-1.5 w-80 max-w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-3.5 text-left shadow-md">
+                <div className="absolute top-full left-0 z-30 mt-1.5 w-80 max-w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] p-4 text-left shadow-md dark:shadow-none">
                   <div className="space-y-3">
                     {guide.map((section) => (
                       <section key={section.heading}>
-                        <h2 className="text-[10px] font-bold tracking-wide text-gray-400 uppercase">{section.heading}</h2>
+                        <h2 className="text-[10px] font-bold tracking-wide text-[var(--ink-soft)] uppercase">{section.heading}</h2>
                         <ul className="mt-1 space-y-1.5">
                           {section.items.map((item) => (
-                            <li key={item.label} className="text-[11px] leading-snug text-gray-600">
-                              <span className="font-semibold text-gray-800">{item.label}. </span>
+                            <li key={item.label} className="text-[11px] leading-snug text-[var(--ink-muted)]">
+                              <span className="font-semibold text-[var(--ink)]">{item.label}. </span>
                               {item.detail}
                             </li>
                           ))}
@@ -194,16 +194,16 @@ export function Notice({
   variant?: "error" | "warning" | "info" | "success"
 }) {
   const styles = {
-    error:   "border-l-4 border-l-red-600 border-black bg-red-50/70 text-red-900 [&_svg]:text-red-600",
-    warning: "border-l-4 border-l-amber-600 border-black bg-amber-50/70 text-amber-900 [&_svg]:text-amber-600",
-    info:    "border-l-4 border-l-blue-600 border-black bg-blue-50/70 text-blue-900 [&_svg]:text-blue-600",
-    success: "border-l-4 border-l-green-600 border-black bg-emerald-50/70 text-emerald-900 [&_svg]:text-emerald-700",
+    error:   "border-[var(--line)] border-l-4 border-l-rose-400 bg-rose-500/10 text-rose-300 [&_svg]:text-rose-300",
+    warning: "border-[var(--line)] border-l-4 border-l-amber-400 bg-amber-500/10 text-amber-300 [&_svg]:text-amber-300",
+    info:    "border-[var(--line)] border-l-4 border-l-blue-400 bg-blue-500/10 text-blue-300 [&_svg]:text-blue-300",
+    success: "border-[var(--line)] border-l-4 border-l-emerald-400 bg-emerald-500/10 text-emerald-300 [&_svg]:text-emerald-300",
   }
   const Icon = { error: AlertCircle, warning: AlertTriangle, info: Info, success: CheckCircle2 }[variant]
 
   return (
     <div role="alert" className={cn(
-      "flex items-center gap-3 rounded-none border p-3.5 text-sm animate-fade-in shadow-2xs",
+      "flex items-center gap-3 rounded-xl border p-4 text-sm animate-fade-in",
       styles[variant]
     )}>
       <Icon className="size-4.5 shrink-0" />
@@ -254,7 +254,7 @@ export function StatusBadge({
 
   return (
     <span className={cn(
-      "inline-flex items-center rounded-none border px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider shadow-2xs",
+      "inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium capitalize tracking-normal",
       map[norm] ?? "tone tone-slate",
       className,
     )}>
@@ -420,6 +420,38 @@ export function SearchPill({
   )
 }
 
+function AnimatedValue({ value }: { value: string | number }) {
+  const raw = String(value)
+  const match = raw.match(/^([^0-9-]*)(-?\d[\d,]*)(.*)$/)
+  const target = match ? Number(match[2].replaceAll(",", "")) : NaN
+  const isAnimatable = Boolean(match && Number.isFinite(target) && !Number.isNaN(target))
+  const [display, setDisplay] = useState(isAnimatable ? 0 : target)
+
+  useEffect(() => {
+    if (!isAnimatable) return
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+    if (reduced) {
+      setDisplay(target)
+      return
+    }
+    let raf = 0
+    const duration = 420
+    const start = performance.now()
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration)
+      const eased = 1 - Math.pow(1 - progress, 3)
+      setDisplay(Math.round(target * eased))
+      if (progress < 1) raf = window.requestAnimationFrame(step)
+    }
+    raf = window.requestAnimationFrame(step)
+    return () => window.cancelAnimationFrame(raf)
+  }, [isAnimatable, target])
+
+  if (!isAnimatable || !match) return <>{value}</>
+  const formatted = display.toLocaleString("en-IN")
+  return <>{`${match[1]}${formatted}${match[3]}`}</>
+}
+
 export function StatCard({
   label, value, hint, icon: Icon, trend, money = false,
 }: {
@@ -432,28 +464,30 @@ export function StatCard({
   trend?: { text: string; positive?: boolean }
 }) {
   return (
-    <div className="animate-rise flex min-w-0 flex-col justify-between overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--surface)] p-4 sm:p-6">
+    <div className="interactive-card group flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6">
       <div className="min-w-0">
         <div className="flex items-start justify-between gap-3">
-          <p className="truncate text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)] uppercase">{label}</p>
+          <p className="truncate text-xs font-medium tracking-wide text-[var(--ink-soft)] uppercase">{label}</p>
           {Icon && (
-            <div className="grid size-7 shrink-0 place-items-center rounded-md bg-[var(--surface-2)] text-[var(--ink-muted)]">
-              <Icon className="size-3.5" />
+            <div className="grid size-8 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-muted)] transition-colors group-hover:border-[var(--scheme)]/40 group-hover:text-[var(--scheme)]">
+              <Icon className="size-4 transition-transform duration-200 group-hover:scale-110" />
             </div>
           )}
         </div>
         <div className="mt-3 min-w-0">
-          <span className={cn("block truncate text-2xl sm:text-3xl", money ? "money-figure" : "font-medium tracking-tight text-[var(--ink)]")}>{value}</span>
+          <span className={cn("block truncate text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums text-[var(--ink)]", money && "money-figure")}>
+            <AnimatedValue value={value} />
+          </span>
         </div>
       </div>
       {(hint || trend) && (
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
           {trend && (
-            <span className={cn("shrink-0 text-[12px] font-medium", trend.positive ? "money-up" : "money-down")}>
+            <span className={cn("shrink-0 text-xs font-medium", trend.positive ? "money-up" : "money-down")}>
               {trend.positive ? "▲" : "▼"} {trend.text}
             </span>
           )}
-          {hint && <span className="block min-w-0 flex-1 truncate text-[12px] text-[var(--ink-soft)]">{hint}</span>}
+          {hint && <span className="block min-w-0 flex-1 truncate text-xs text-[var(--ink-muted)]">{hint}</span>}
         </div>
       )}
     </div>
@@ -633,12 +667,12 @@ export function SearchSelect({
             bottom: place.above ? window.innerHeight - place.top : undefined,
           }}
           className={cn(
-            "pointer-events-auto fixed z-[70] overflow-auto rounded-xl border border-gray-100 bg-white p-1.5 shadow-xl animate-scale-in",
+            "pointer-events-auto fixed z-[70] overflow-auto rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] p-1.5 shadow-xl dark:shadow-none animate-scale-in",
             anchorRef.current?.closest(".production-floor") && "production-pop",
           )}
         >
           {matches.length === 0 ? (
-            <p className="px-3 py-2 text-xs text-gray-400">No matches</p>
+            <p className="px-3 py-2 text-xs text-[var(--ink-soft)]">No matches</p>
           ) : matches.map((opt) => (
             <button
               key={opt.id}
@@ -647,12 +681,12 @@ export function SearchSelect({
               className={cn(
                 "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors",
                 opt.id === value
-                  ? "bg-green-50 text-green-700 font-semibold"
-                  : "text-gray-700 hover:bg-gray-50"
+                  ? "bg-[var(--scheme-soft)] text-[var(--scheme)] font-semibold"
+                  : "text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
               )}
             >
               <span>{opt.label}</span>
-              {opt.id === value && <CheckCircle2 className="size-4 text-green-600 shrink-0" />}
+              {opt.id === value && <CheckCircle2 className="size-4 text-[var(--scheme)] shrink-0" />}
             </button>
           ))}
         </div>,
@@ -671,12 +705,12 @@ export function EmptyState({
   action?: ReactNode
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 bg-white/60 p-10 text-center">
-      <div className="grid size-14 place-items-center rounded-2xl bg-gray-50 text-gray-400 border border-gray-100">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--line-strong)] bg-[var(--surface)] p-10 text-center">
+      <div className="grid size-14 place-items-center rounded-xl bg-[var(--surface-2)] text-[var(--ink-soft)] border border-[var(--line)]">
         <Icon className="size-7" />
       </div>
-      <h3 className="mt-4 text-base font-bold text-gray-900">{title}</h3>
-      {description && <p className="mt-1.5 max-w-sm text-sm text-gray-500">{description}</p>}
+      <h3 className="mt-4 text-base font-semibold text-[var(--ink)]">{title}</h3>
+      {description && <p className="mt-1.5 max-w-sm text-sm text-[var(--ink-muted)]">{description}</p>}
       {action && <div className="mt-5">{action}</div>}
     </div>
   )
