@@ -196,7 +196,7 @@ export function Notice({
   const styles = {
     error:   "border-[var(--line)] border-l-4 border-l-rose-400 bg-rose-500/10 text-rose-300 [&_svg]:text-rose-300",
     warning: "border-[var(--line)] border-l-4 border-l-amber-400 bg-amber-500/10 text-amber-300 [&_svg]:text-amber-300",
-    info:    "border-[var(--line)] border-l-4 border-l-blue-400 bg-blue-500/10 text-blue-300 [&_svg]:text-blue-300",
+    info:    "border-[var(--line)] border-l-4 border-l-[var(--scheme)] bg-[var(--scheme-soft)] text-[var(--scheme)] [&_svg]:text-[var(--scheme)]",
     success: "border-[var(--line)] border-l-4 border-l-emerald-400 bg-emerald-500/10 text-emerald-300 [&_svg]:text-emerald-300",
   }
   const Icon = { error: AlertCircle, warning: AlertTriangle, info: Info, success: CheckCircle2 }[variant]

@@ -75,7 +75,7 @@ function NavBranch({
         title={item.label}
         onClick={onNavigate}
         className={({ isActive }) => cn(
-          "group flex items-center gap-3 rounded-lg border px-2.5 py-2 text-[13px] font-medium transition-all duration-150",
+          "nav-item group flex items-center gap-3 rounded-lg border px-2.5 py-2 text-[13px] font-medium transition-all duration-150",
           collapsed ? "lg:justify-center lg:px-1.5" : "hover:translate-x-0.5",
           isActive
             ? "border-[var(--scheme)]/25 bg-[var(--scheme-soft)] text-[var(--scheme)]"
@@ -306,7 +306,7 @@ export function AppShell() {
           collapsed ? "lg:justify-center px-2" : "px-4"
         )}>
           <div className="relative shrink-0">
-            <div className="grid size-9 place-items-center rounded-xl bg-[var(--scheme)] text-[15px] font-semibold tracking-tight text-[var(--scheme-fg)]">
+            <div className="mark-in grid size-9 place-items-center rounded-xl bg-[var(--scheme)] text-[15px] font-semibold tracking-tight text-[var(--scheme-fg)]">
               S
             </div>
           </div>
@@ -514,7 +514,7 @@ export function AppShell() {
         {/* ── Page content ── */}
         <main className="mx-auto flex-1 min-w-0 w-full max-w-[1440px] p-4 pt-20 sm:p-6 sm:pt-24 lg:p-8 lg:pt-24 overflow-x-hidden">
           {[...pages.current.entries()].map(([path, node]) => (
-            <div key={path} data-page={path} className={path === location.pathname ? "min-w-0" : "hidden"}>
+            <div key={path} data-page={path} className={path === location.pathname ? "page-live min-w-0" : "hidden"}>
               {node}
             </div>
           ))}
