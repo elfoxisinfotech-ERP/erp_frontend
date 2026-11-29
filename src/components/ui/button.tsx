@@ -17,7 +17,7 @@ const buttonVariants = cva(
         ghost:
           "text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
         destructive:
-          "bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/30 hover:bg-rose-500/20",
+          "bg-rose-500/12 text-rose-300 border-rose-400/25 hover:bg-rose-500/20",
         link: "text-[var(--scheme)] underline-offset-4 hover:underline p-0 h-auto",
       },
       size: {

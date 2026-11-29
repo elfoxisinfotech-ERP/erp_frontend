@@ -249,10 +249,6 @@ export const NAV: NavItem[] = [
     dot: "bg-black",
     section: "ADMINISTRATION",
     show: (role) => roleCan(role, "manage_company"),
-    children: [
-      { to: "/settings/company", label: "Company details" },
-      { to: "/settings/colour-paletter", label: "Colour Paletter" },
-    ],
   },
 ]
 

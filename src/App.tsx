@@ -9,7 +9,6 @@ import { ActivityPage } from "@/pages/ActivityPage"
 import { JobApprovalPage } from "@/pages/AccountantPage"
 import { PaymentApprovalPage } from "@/pages/PaymentApprovalPage"
 import { AdminPage } from "@/pages/AdminPage"
-import { ColourPaletterPage } from "@/pages/ColourPaletterPage"
 import { CustomersPage } from "@/pages/CustomersPage"
 import { DashboardPage } from "@/pages/DashboardPage"
 import { DepartmentNowPage } from "@/pages/DepartmentNowPage"
@@ -90,9 +89,7 @@ export default function App() {
         <Route path="purchases" element={<PurchasesPage />} />
         <Route path="sales" element={<SalesPage />} />
         <Route path="customers" element={<CustomersPage />} />
-        <Route path="settings" element={<Navigate to="/settings/company" replace />} />
-        <Route path="settings/company" element={<SettingsPage />} />
-        <Route path="settings/colour-paletter" element={<ColourPaletterPage />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Route>

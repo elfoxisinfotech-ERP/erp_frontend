@@ -180,7 +180,6 @@ export function AppShell() {
   const [bellOpen, setBellOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"))
-  const onColourPaletter = location.pathname === "/settings/colour-paletter"
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     CORE: true,
     OPERATIONS: true,
@@ -190,7 +189,6 @@ export function AppShell() {
   })
 
   function toggleTheme() {
-    if (onColourPaletter) return
     const next = !document.documentElement.classList.contains("dark")
     document.documentElement.classList.toggle("dark", next)
     window.localStorage.setItem(THEME_KEY, next ? "dark" : "light")
@@ -492,17 +490,9 @@ export function AppShell() {
 
             <button
               type="button"
-              disabled={onColourPaletter}
-              aria-disabled={onColourPaletter}
-              title={onColourPaletter ? "Dark/light mode is disabled on Colour Paletter" : undefined}
               aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
               aria-pressed={dark}
-              className={cn(
-                "grid size-9 place-items-center rounded-lg text-[var(--ink-muted)] transition-colors",
-                onColourPaletter
-                  ? "cursor-not-allowed opacity-35"
-                  : "hover:bg-[var(--hover)] hover:text-[var(--ink)]",
-              )}
+              className="grid size-9 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] transition-colors"
               onClick={toggleTheme}
             >
               {dark ? <Sun className="size-4.5" /> : <Moon className="size-4.5" />}
