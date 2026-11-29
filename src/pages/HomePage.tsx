@@ -12,21 +12,21 @@ export function HomePage() {
   return (
     <div className="grid gap-4">
       <div>
-        <h1 className="text-2xl font-bold text-slate-100">Home</h1>
-        <p className="text-sm text-slate-400">Signed in as {name}</p>
+        <h1 className="text-2xl font-semibold text-[var(--ink)]">Home</h1>
+        <p className="text-sm text-[var(--ink-muted)]">Signed in as {name}</p>
       </div>
-      <Card className="border-[#262e3f] bg-[#1a1f2b] shadow-lg">
+      <Card className="border-[var(--line)] bg-[var(--surface)]">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-slate-100">
+          <CardTitle className="flex items-center gap-2 text-[var(--ink)]">
             Your role
             <Badge className="tone tone-blue">{roleLabel(user?.role_name)}</Badge>
           </CardTitle>
         </CardHeader>
-        <CardContent className="text-sm text-slate-400">
+        <CardContent className="text-sm text-[var(--ink-muted)]">
           {canAccessAdmin ? (
             <p>
               Invite people and edit profiles from the{" "}
-              <Link className="font-semibold text-blue-400 hover:text-blue-300 underline-offset-4 hover:underline" to="/admin">
+              <Link className="font-semibold text-[var(--scheme)] hover:text-[var(--scheme-hover)] underline-offset-4 hover:underline" to="/admin">
                 admin
               </Link>{" "}
               page.

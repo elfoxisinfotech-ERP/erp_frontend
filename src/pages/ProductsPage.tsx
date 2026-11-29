@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import {
   Boxes,
   Eye,
+  Loader2,
   Package,
   Pencil,
   PlusCircle,
@@ -21,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api, errorMessage, peek, plain, type Page } from "@/lib/api"
 import { useFormBusy } from "@/lib/busy"
@@ -93,6 +95,7 @@ export function ProductsPage() {
   const [loading, setLoading] = useState(
     () => peek<Page<Product>>("/api/products?page=1&page_size=100&q=") === undefined,
   )
+  const [searching, setSearching] = useState(false)
   const { busy, guard } = useFormBusy()
   const [mode, setMode] = useState<Mode | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -103,8 +106,11 @@ export function ProductsPage() {
   const [recipeTouched, setRecipeTouched] = useState(false)
   const [lines, setLines] = useState<RecipeLine[]>([])
   const [route, setRoute] = useState<RouteStep[]>([])
+  const [recipeLoading, setRecipeLoading] = useState(false)
+  const recipeReq = useRef(0)
 
-  async function load(search = query) {
+  async function load(search = query, asFilter = false) {
+    if (asFilter) setSearching(true)
     try {
       const [products, unitPage, categoryPage] = await Promise.all([
         api<Page<Product>>(`/api/products?page=1&page_size=100&q=${encodeURIComponent(search)}`),
@@ -116,6 +122,7 @@ export function ProductsPage() {
       setCategories(categoryPage.items)
     } finally {
       setLoading(false)
+      setSearching(false)
     }
   }
 
@@ -188,12 +195,15 @@ export function ProductsPage() {
     setRoute([])
     setRecipeOn(row.product_type !== "purchased")
     setRecipeTouched(true)
+    setRecipeLoading(true)
+    const reqId = ++recipeReq.current
     setMode(next)
     try {
       const [recipe, steps] = await Promise.all([
         api<Component[]>(`/api/products/${row.id}/recipe`),
         api<RouteStep[]>(`/api/products/${row.id}/route`),
       ])
+      if (recipeReq.current !== reqId) return
       setLines(
         recipe.map((item) => ({
           component_product_id: item.component_product_id,
@@ -210,7 +220,9 @@ export function ProductsPage() {
       )
       setRecipeOn(recipe.length > 0 || steps.length > 0 || row.product_type !== "purchased")
     } catch (caught) {
-      setFormError(errorMessage(caught))
+      if (recipeReq.current === reqId) setFormError(errorMessage(caught))
+    } finally {
+      if (recipeReq.current === reqId) setRecipeLoading(false)
     }
   }
 
@@ -369,7 +381,12 @@ export function ProductsPage() {
                 </dl>
                 <div>
                   <p className="text-[11px] font-medium uppercase tracking-[0.4px] text-gray-500">Recipe for 1 unit</p>
-                  {lines.length === 0 ? <p className="mt-1 text-sm text-gray-500">No inputs.</p> : (
+                  {recipeLoading ? (
+                    <div className="mt-2 space-y-2">
+                      <Skeleton className="h-4 w-48" />
+                      <Skeleton className="h-4 w-36" />
+                    </div>
+                  ) : lines.length === 0 ? <p className="mt-1 text-sm text-gray-500">No inputs.</p> : (
                     <ul className="mt-1 space-y-1 text-sm text-gray-900">
                       {lines.map((line, index) => {
                         const name = line.component_product_id
@@ -382,7 +399,9 @@ export function ProductsPage() {
                 </div>
                 <div>
                   <p className="text-[11px] font-medium uppercase tracking-[0.4px] text-gray-500">Stage route</p>
-                  {route.length === 0 ? <p className="mt-1 text-sm text-gray-500">No stages.</p> : (
+                  {recipeLoading ? (
+                    <Skeleton className="mt-2 h-4 w-64" />
+                  ) : route.length === 0 ? <p className="mt-1 text-sm text-gray-500">No stages.</p> : (
                     <p className="mt-1 text-sm text-gray-900">{route.map((step) => operations.find((item) => item.id === step.operation_id)?.label ?? "Stage").join(" → ")}</p>
                   )}
                 </div>
@@ -554,7 +573,16 @@ export function ProductsPage() {
                     </span>
                   </label>
 
-                  {recipeOn ? (
+                  {recipeLoading ? (
+                    <div className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-4">
+                      <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+                        <Loader2 className="size-3.5 animate-spin text-[var(--scheme)]" />
+                        Loading recipe & stage route…
+                      </div>
+                      <Skeleton className="h-9 w-full" />
+                      <Skeleton className="h-9 w-3/4" />
+                    </div>
+                  ) : recipeOn ? (
                     <>
                       {lines.length === 0 && !readOnly ? (
                         <Notice variant="warning">
@@ -610,23 +638,25 @@ export function ProductsPage() {
             className="rounded-xl border-gray-200 bg-white pl-9 pr-3 text-gray-900 shadow-xs focus:border-green-600 focus:ring-2 focus:ring-green-500/20 focus:outline-none"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") void load()
+              if (event.key === "Enter") void load(query, true).catch((caught) => setError(errorMessage(caught)))
             }}
           />
         </div>
         <Button
           type="button"
           variant="outline"
+          disabled={searching}
           className="rounded-xl border-gray-200 bg-white font-semibold text-gray-700 hover:bg-gray-50 shadow-xs"
-          onClick={() => void load().catch((caught) => setError(errorMessage(caught)))}
+          onClick={() => void load(query, true).catch((caught) => setError(errorMessage(caught)))}
         >
-          Search Catalog
+          {searching ? <Loader2 className="mr-1.5 size-4 animate-spin" /> : null}
+          {searching ? "Searching…" : "Search Catalog"}
         </Button>
       </div>
 
       {error ? <Notice variant="error">{error}</Notice> : null}
 
-      {loading ? (
+      {loading || searching ? (
         <PageLoading label="Loading products" variant="table" cols={6} count={5} />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">

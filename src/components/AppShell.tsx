@@ -29,18 +29,21 @@ function HeaderIdentity({ company }: { company: string }) {
   return (
     <>
       <div className={cn("flex min-w-0 items-center gap-2.5", chrome && "hidden sm:flex")}>
-        <span className="truncate text-sm font-bold tracking-tight text-gray-900">{company}</span>
-        <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 text-[10px] font-medium tracking-wide text-[var(--ink-muted)]">
-          <span className="size-1.5 animate-pulse rounded-full" style={{ background: "#27a644" }} />
+        <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink)]">{company}</span>
+        <span className="hidden sm:inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface)] px-2.5 py-0.5 text-[10px] font-medium tracking-wide text-[var(--ink-muted)]">
+          <span className="relative flex size-1.5">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--money-up)] opacity-75" />
+            <span className="relative inline-flex size-1.5 rounded-full bg-[var(--money-up)]" />
+          </span>
           Plant live
         </span>
       </div>
       {chrome && Icon ? (
         <div className="flex min-w-0 items-center gap-2">
-          <div className={cn("grid size-7 shrink-0 place-items-center border border-black/30 text-white", chrome.iconBg)}>
+          <div className={cn("grid size-7 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)]")}>
             <Icon className="size-3.5" />
           </div>
-          <span className="truncate text-sm font-bold tracking-tight text-gray-900">{chrome.title}</span>
+          <span className="truncate text-sm font-semibold tracking-tight text-[var(--ink)]">{chrome.title}</span>
         </div>
       ) : null}
     </>
@@ -72,11 +75,11 @@ function NavBranch({
         title={item.label}
         onClick={onNavigate}
         className={({ isActive }) => cn(
-          "group flex items-center gap-3 rounded-md px-2.5 py-2.5 text-[13px] font-medium transition-colors",
-          collapsed ? "lg:justify-center lg:px-1.5" : "",
+          "nav-item group flex items-center gap-3 rounded-lg border px-2.5 py-2 text-[13px] font-medium transition-all duration-150",
+          collapsed ? "lg:justify-center lg:px-1.5" : "hover:translate-x-0.5",
           isActive
-            ? "bg-[var(--scheme-soft)] text-[var(--scheme)]"
-            : "text-[var(--ink-muted)] hover:bg-[var(--hover)]"
+            ? "border-[var(--scheme)]/25 bg-[var(--scheme-soft)] text-[var(--scheme)]"
+            : "border-transparent text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
         )}
       >
         {({ isActive }) => (
@@ -276,14 +279,14 @@ export function AppShell() {
 
   return (
     <PageChromeProvider scrolled={scrolled}>
-    <div className="app-root min-h-svh bg-[#f5f5f7]">
+    <div className="app-root min-h-svh bg-[var(--canvas)] text-[var(--ink)]">
 
       {/* ── Mobile slide-over backdrop ─────────────────────── */}
       {mobileOpen && (
         <button
           type="button"
           aria-label="Close navigation"
-          className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs lg:hidden animate-fade-in"
+          className="fixed inset-0 z-40 bg-zinc-950/60 backdrop-blur-xs lg:hidden animate-fade-in"
           onClick={() => setMobileOpen(false)}
         />
       )}
@@ -291,21 +294,19 @@ export function AppShell() {
       {/* ── Sidebar (desktop + mobile slide-over) ─────────── */}
       <aside
         className={cn(
-          "app-sidebar fixed inset-y-0 left-0 z-50 flex flex-col border-r border-black/10 bg-white/70",
+          "app-sidebar fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[var(--line)] bg-[var(--sidebar)]",
           "transition-[width,transform] duration-200 ease-out",
           "w-72 max-w-[85vw] lg:max-w-none",
           collapsed ? "lg:w-16" : "lg:w-64",
           mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
         )}
       >
-        {/* Logo / Brand with original colors and sharp black border */}
         <div className={cn(
-          "flex h-16 items-center gap-3 border-b border-black/10 shrink-0",
+          "flex h-16 items-center gap-3 border-b border-[var(--line)] shrink-0",
           collapsed ? "lg:justify-center px-2" : "px-4"
         )}>
-          {/* Brand logo box with original green colors and sharp black border */}
           <div className="relative shrink-0">
-            <div className="grid size-9 place-items-center rounded-[12px] bg-[var(--scheme)] text-[15px] font-semibold tracking-tight text-white shadow-sm">
+            <div className="mark-in grid size-9 place-items-center rounded-xl bg-[var(--scheme)] text-[15px] font-semibold tracking-tight text-[var(--scheme-fg)]">
               S
             </div>
           </div>
@@ -313,16 +314,16 @@ export function AppShell() {
           {!collapsed && (
             <div className="min-w-0 flex-1 animate-slide-in">
               <div className="flex items-center gap-1.5">
-                <p className="truncate text-[15px] font-semibold tracking-tight text-gray-900">{company}</p>
+                <p className="truncate text-[15px] font-semibold tracking-tight text-[var(--ink)]">{company}</p>
               </div>
-              <p className="text-[11px] font-medium text-gray-500">Plant</p>
+              <p className="text-[11px] font-medium text-[var(--ink-soft)]">Plant Workspace</p>
             </div>
           )}
 
           {/* Mobile close */}
           <button
             type="button"
-            className="ml-auto grid size-8 place-items-center rounded-full text-gray-500 hover:bg-black/5 lg:hidden"
+            className="ml-auto grid size-8 place-items-center rounded-lg text-[var(--ink-soft)] hover:bg-[var(--hover)] hover:text-[var(--ink)] lg:hidden"
             onClick={() => setMobileOpen(false)}
           >
             <X className="size-4" />
@@ -365,20 +366,19 @@ export function AppShell() {
           })}
         </nav>
 
-        {/* User panel at bottom with sharp black border & micro tag */}
-        <div className="border-t border-black/10 p-3 shrink-0">
+        <div className="border-t border-[var(--line)] p-3 shrink-0">
           <div className={cn(
-            "flex items-center gap-2.5 rounded-2xl bg-black/5 p-2",
-            collapsed ? "lg:justify-center lg:bg-transparent lg:p-0" : ""
+            "flex items-center gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2.5",
+            collapsed ? "lg:justify-center lg:border-transparent lg:bg-transparent lg:p-0" : ""
           )}>
-            <div className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--scheme)] text-[11px] font-semibold text-white">
+            <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--scheme)] text-[11px] font-semibold text-[var(--scheme-fg)]">
               {initials}
             </div>
             {!collapsed && (
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-bold text-gray-900 tracking-tight">{name}</p>
+                <p className="truncate text-xs font-semibold text-[var(--ink)] tracking-tight">{name}</p>
                 <div className="flex items-center gap-1 mt-0.5">
-                  <span className="text-[11px] font-medium text-gray-500">
+                  <span className="text-[11px] font-medium text-[var(--ink-soft)]">
                     {roleLabel(user?.role_name)}
                   </span>
                 </div>
@@ -390,7 +390,7 @@ export function AppShell() {
             type="button"
             onClick={() => void logout()}
             className={cn(
-              "mt-2 flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] font-medium text-gray-600 hover:bg-black/5 transition-colors",
+              "mt-2 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] transition-colors",
               collapsed ? "lg:justify-center px-0" : ""
             )}
           >
@@ -406,22 +406,21 @@ export function AppShell() {
         collapsed ? "lg:pl-16" : "lg:pl-64",
       )}>
 
-        {/* ── Top header with sharp borders and black details ── */}
         <header
           className={cn(
-            "app-header fixed top-0 right-0 z-30 flex h-16 items-center gap-2 sm:gap-3 px-3 sm:px-4 transition-[left] duration-200 ease-out",
+            "app-header fixed top-0 right-0 z-30 flex h-16 items-center gap-2 sm:gap-3 px-4 sm:px-6 transition-[left] duration-200 ease-out",
             "left-0",
             collapsed ? "lg:left-16" : "lg:left-64",
             scrolled
-              ? "border-b border-transparent bg-transparent shadow-none before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-10 before:h-24 before:backdrop-blur-xl before:bg-[linear-gradient(to_bottom,rgba(245,245,247,0.94),rgba(245,245,247,0.5)_58%,transparent)] before:[mask-image:linear-gradient(to_bottom,black_42%,transparent)]"
-              : "border-b border-black/10 bg-white/70",
+              ? "border-b border-[var(--line)] bg-[var(--chrome)]"
+              : "border-b border-[var(--line)] bg-[var(--chrome)]",
           )}
         >
 
           {/* Mobile hamburger */}
           <button
             type="button"
-            className="grid size-9 place-items-center rounded-full text-gray-600 hover:bg-black/5 lg:hidden transition-colors"
+            className="grid size-9 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] lg:hidden transition-colors"
             onClick={() => setMobileOpen(true)}
           >
             <Menu className="size-4.5" />
@@ -430,7 +429,7 @@ export function AppShell() {
           {/* Desktop sidebar toggle */}
           <button
             type="button"
-            className="hidden lg:grid size-9 place-items-center rounded-full text-gray-600 hover:bg-black/5 transition-colors"
+            className="hidden lg:grid size-9 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] transition-colors"
             onClick={() => setCollapsed((c) => !c)}
           >
             <PanelLeft className="size-4.5" />
@@ -439,48 +438,48 @@ export function AppShell() {
           <HeaderIdentity company={company} />
 
           {/* Right actions */}
-          <div className="relative ml-auto flex items-center gap-3">
+          <div className="relative ml-auto flex items-center gap-2.5">
             {/* Notification bell */}
             <button
               type="button"
-              className="relative grid size-9 place-items-center rounded-full text-gray-600 hover:bg-black/5 transition-colors"
+              className="relative grid size-9 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] transition-colors"
               onClick={() => setBellOpen((o) => !o)}
             >
               <Bell className="size-4.5" />
               {unread > 0 && (
-                <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-[#ff3b30] ring-2 ring-white" />
+                <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-rose-400" />
               )}
             </button>
 
             {/* Notification dropdown */}
             {bellOpen && (
-              <div className="absolute right-0 top-full z-40 mt-2 w-80 overflow-hidden rounded-2xl border border-black/10 bg-white/90 shadow-2xl backdrop-blur-xl animate-scale-in">
-                <div className="flex items-center justify-between px-4 py-3 border-b border-black/8">
-                  <p className="text-[13px] font-semibold tracking-tight text-gray-900">Notifications</p>
+              <div className="absolute right-0 top-full z-40 mt-2 w-80 overflow-hidden rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] shadow-xl dark:shadow-none animate-scale-in">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--line)]">
+                  <p className="text-[13px] font-semibold tracking-tight text-[var(--ink)]">Notifications</p>
                   {unread > 0 && (
                     <span className="rounded-full bg-[var(--scheme-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--scheme)]">
                       {unread} new
                     </span>
                   )}
                 </div>
-                <div className="max-h-72 overflow-y-auto custom-scroll divide-y divide-gray-100">
+                <div className="max-h-72 overflow-y-auto custom-scroll divide-y divide-[var(--line)]">
                   {notices.length === 0 ? (
-                    <p className="px-4 py-6 text-center text-[13px] text-gray-400">All caught up</p>
+                    <p className="px-4 py-6 text-center text-[13px] text-[var(--ink-soft)]">All caught up</p>
                   ) : notices.map((item) => (
                     <button
                       key={item.id}
                       type="button"
                       className={cn(
-                        "block w-full px-4 py-2.5 text-left hover:bg-black/5 transition-colors",
-                        !item.read_at && "bg-emerald-50/50 border-l-2 border-l-emerald-600"
+                        "block w-full px-4 py-2.5 text-left hover:bg-[var(--hover)] transition-colors",
+                        !item.read_at && "bg-[var(--scheme-soft)] border-l-2 border-l-[var(--scheme)]"
                       )}
                       onClick={() => void openNotice(item)}
                     >
                       <div className="flex items-start gap-2">
                         {!item.read_at && <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[var(--scheme)]" />}
                         <div className="min-w-0">
-                          <p className="text-xs font-semibold text-gray-900 truncate">{item.title}</p>
-                          <p className="mt-0.5 text-[11px] text-gray-500 line-clamp-2">{item.body}</p>
+                          <p className="text-xs font-semibold text-[var(--ink)] truncate">{item.title}</p>
+                          <p className="mt-0.5 text-[11px] text-[var(--ink-muted)] line-clamp-2">{item.body}</p>
                         </div>
                       </div>
                     </button>
@@ -493,7 +492,7 @@ export function AppShell() {
               type="button"
               aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
               aria-pressed={dark}
-              className="grid size-9 place-items-center rounded-full text-gray-600 hover:bg-black/5 transition-colors"
+              className="grid size-9 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] transition-colors"
               onClick={toggleTheme}
             >
               {dark ? <Sun className="size-4.5" /> : <Moon className="size-4.5" />}
@@ -502,20 +501,20 @@ export function AppShell() {
             {/* Avatar / profile link */}
             <NavLink
               to="/profile"
-              className="flex items-center gap-2 rounded-full px-1.5 py-1 transition-colors hover:bg-black/5"
+              className="flex items-center gap-2 rounded-lg px-1.5 py-1 transition-colors hover:bg-[var(--hover)]"
             >
-              <div className="grid size-7 place-items-center rounded-full bg-[var(--scheme)] text-[10px] font-semibold text-white">
+              <div className="grid size-7 place-items-center rounded-lg bg-[var(--scheme)] text-[10px] font-semibold text-[var(--scheme-fg)]">
                 {initials}
               </div>
-              <span className="hidden md:block text-xs font-semibold text-gray-800">{name}</span>
+              <span className="hidden md:block text-xs font-semibold text-[var(--ink)]">{name}</span>
             </NavLink>
           </div>
         </header>
 
-        {/* ── Page content (App-like, fits 100% display without side scroll) ── */}
-        <main className="flex-1 min-w-0 w-full max-w-full p-2.5 pt-16 sm:p-5 sm:pt-20 lg:p-6 lg:pt-20 overflow-x-hidden">
+        {/* ── Page content ── */}
+        <main className="mx-auto flex-1 min-w-0 w-full max-w-[1440px] p-4 pt-20 sm:p-6 sm:pt-24 lg:p-8 lg:pt-24 overflow-x-hidden">
           {[...pages.current.entries()].map(([path, node]) => (
-            <div key={path} data-page={path} className={path === location.pathname ? "min-w-0" : "hidden"}>
+            <div key={path} data-page={path} className={path === location.pathname ? "page-live min-w-0" : "hidden"}>
               {node}
             </div>
           ))}

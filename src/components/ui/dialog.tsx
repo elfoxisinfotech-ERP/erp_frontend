@@ -22,7 +22,7 @@ function DialogOverlay({ className, ...props }: React.ComponentProps<typeof Dial
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-gray-900/40 backdrop-blur-sm duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 z-50 bg-zinc-950/70 backdrop-blur-sm duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className
       )}
       {...props}
@@ -48,11 +48,11 @@ function DialogContent({
           data-slot="dialog-content"
           className={cn(
             // Mobile: slide up from bottom, full width, rounded top corners only
-            "pointer-events-auto w-full max-h-[90vh] sm:max-h-[88vh]",
+            "pointer-events-auto relative w-full max-h-[90vh] sm:max-h-[88vh]",
             "flex flex-col gap-4 overflow-y-auto",
-            "rounded-t-3xl sm:rounded-2xl",
-            "border border-gray-100 bg-white p-5 sm:p-6",
-            "text-sm text-gray-900 shadow-2xl",
+            "rounded-t-2xl sm:rounded-xl",
+            "border border-[var(--line-strong)] bg-[var(--surface)] p-5 sm:p-6",
+            "text-sm text-[var(--ink)] shadow-xl dark:shadow-none",
             "outline-none form-scroll",
             "duration-200 data-open:animate-in data-open:slide-in-from-bottom-4 sm:data-open:zoom-in-95 sm:data-open:slide-in-from-bottom-0",
             "data-closed:animate-out data-closed:slide-out-to-bottom-4 sm:data-closed:zoom-out-95",
@@ -67,7 +67,7 @@ function DialogContent({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="absolute top-4 right-4 text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+                className="absolute top-4 right-4 text-[var(--ink-soft)] hover:text-[var(--ink)] hover:bg-[var(--hover)]"
               >
                 <XIcon className="size-4" />
                 <span className="sr-only">Close</span>

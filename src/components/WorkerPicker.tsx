@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react"
+import { Loader2 } from "lucide-react"
 
+import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
@@ -26,16 +28,21 @@ export function WorkerPicker({
   onChange: (choice: WorkerChoice | null, label: string) => void
 }) {
   const [people, setPeople] = useState<DepartmentWorker[]>([])
+  const [loading, setLoading] = useState(true)
   const [fresh, setFresh] = useState(false)
   const [draft, setDraft] = useState("")
 
   useEffect(() => {
     let alive = true
+    setLoading(true)
     api<DepartmentWorker[]>("/api/departments/workers")
       .then((rows) => {
         if (alive) setPeople(rows.filter((row) => row.operation_id === operationId))
       })
       .catch(() => {})
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
     return () => {
       alive = false
     }
@@ -45,10 +52,14 @@ export function WorkerPicker({
 
   return (
     <div className="grid min-w-52 gap-1.5">
-      <label className="text-xs font-semibold text-gray-700">Who did this stage</label>
+      <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+        Who did this stage
+        {loading ? <Loader2 className="size-3 animate-spin text-[var(--scheme)]" /> : null}
+      </label>
       <select
         className={selectClass}
         value={selected}
+        disabled={loading}
         onChange={(event) => {
           const next = event.target.value
           if (next === "new") {
@@ -61,7 +72,7 @@ export function WorkerPicker({
           onChange(person ? { worker_id: person.id } : null, person?.name ?? "")
         }}
       >
-        <option value="">Choose a person</option>
+        <option value="">{loading ? "Loading people…" : "Choose a person"}</option>
         {people.map((person) => (
           <option key={person.id} value={person.id}>
             {person.name}
@@ -97,14 +108,19 @@ export function MultiWorkerPicker({
   max?: number
 }) {
   const [people, setPeople] = useState<DepartmentWorker[]>([])
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let alive = true
+    setLoading(true)
     api<DepartmentWorker[]>("/api/departments/workers")
       .then((rows) => {
         if (alive) setPeople(rows)
       })
       .catch(() => {})
+      .finally(() => {
+        if (alive) setLoading(false)
+      })
     return () => {
       alive = false
     }
@@ -149,10 +165,23 @@ export function MultiWorkerPicker({
 
   return (
     <div className="grid min-w-64 gap-2">
-      <p className="text-xs font-semibold text-gray-700">Who did this · up to {max}</p>
-      {group("This department", here)}
-      {group("Other departments", elsewhere)}
-      {people.length === 0 ? <p className="text-xs text-gray-400">No people on the roster yet.</p> : null}
+      <p className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+        Who did this · up to {max}
+        {loading ? <Loader2 className="size-3 animate-spin text-[var(--scheme)]" /> : null}
+      </p>
+      {loading ? (
+        <div className="flex flex-wrap gap-1.5">
+          <Skeleton className="h-7 w-20 rounded-full" />
+          <Skeleton className="h-7 w-24 rounded-full" />
+          <Skeleton className="h-7 w-16 rounded-full" />
+        </div>
+      ) : (
+        <>
+          {group("This department", here)}
+          {group("Other departments", elsewhere)}
+          {people.length === 0 ? <p className="text-xs text-gray-400">No people on the roster yet.</p> : null}
+        </>
+      )}
     </div>
   )
 }

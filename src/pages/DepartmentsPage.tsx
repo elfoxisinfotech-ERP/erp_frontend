@@ -125,14 +125,17 @@ export function DepartmentsPage() {
 
   useEffect(() => {
     let alive = true
+    setLoading(true)
     api<Department[]>(`/api/departments?date_from=${from}&date_to=${to}`)
       .then((next) => {
         if (!alive) return
         setRows(next)
-        setLoading(false)
       })
       .catch((caught) => {
         if (alive) setError(errorMessage(caught))
+      })
+      .finally(() => {
+        if (alive) setLoading(false)
       })
     return () => {
       alive = false
@@ -306,7 +309,7 @@ export function DepartmentsPage() {
       </div>
       <DateRangeBar from={from} to={to} onChange={(nextFrom, nextTo) => setQuery({ from: nextFrom, to: nextTo })} />
       {error ? <p className="text-sm text-rose-700">{error}</p> : null}
-      {loading ? <PageLoading label="Loading departments" variant="cards" count={3} /> : null}
+      {loading ? <PageLoading label="Loading departments" variant="cards" count={3} /> : (
       <div className="grid gap-4">
         {visible.map((department) => {
           const color = COLORS[department.name.toLowerCase()] ?? "#64748b"
@@ -418,6 +421,7 @@ export function DepartmentsPage() {
           )
         })}
       </div>
+      )}
       <Dialog open={dialog != null} onOpenChange={(open) => { if (!open) setDialog(null) }}>
         <DialogContent className="border-gray-200 bg-white sm:max-w-lg">
           <DialogHeader>

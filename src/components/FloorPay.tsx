@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
-import { ChevronLeft, ChevronRight } from "lucide-react"
+import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 
+import { PageLoading } from "@/components/PlantLoader"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { api, errorMessage, rupees } from "@/lib/api"
@@ -54,11 +55,14 @@ export function FloorPay() {
   const [month, setMonth] = useState(() => indiaMonth())
   const [selected, setSelected] = useState(() => indiaToday())
   const [data, setData] = useState<WageMonth | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [given, setGiven] = useState<Record<string, string>>({})
 
   useEffect(() => {
     let live = true
+    setLoading(true)
     api<WageMonth>(`/api/wages?year=${month.year}&month=${month.month}`)
       .then((payload) => {
         if (!live) return
@@ -68,6 +72,9 @@ export function FloorPay() {
       })
       .catch((caught) => {
         if (live) setError(errorMessage(caught))
+      })
+      .finally(() => {
+        if (live) setLoading(false)
       })
     return () => {
       live = false
@@ -86,6 +93,7 @@ export function FloorPay() {
 
   async function saveMark(workerId: string, status: string) {
     setError("")
+    setSaving(true)
     try {
       const payload = await api<WageMonth>("/api/wages/days", {
         method: "PUT",
@@ -99,6 +107,8 @@ export function FloorPay() {
       setGiven(Object.fromEntries(payload.people.map((person) => [person.worker_id, person.already_given])))
     } catch (caught) {
       setError(errorMessage(caught))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -106,6 +116,7 @@ export function FloorPay() {
     const next = given[person.worker_id] ?? "0"
     if (Number(next) === Number(person.already_given)) return
     setError("")
+    setSaving(true)
     try {
       const payload = await api<WageMonth>("/api/wages/advances", {
         method: "PUT",
@@ -120,6 +131,8 @@ export function FloorPay() {
       setGiven(Object.fromEntries(payload.people.map((row) => [row.worker_id, row.already_given])))
     } catch (caught) {
       setError(errorMessage(caught))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -127,22 +140,29 @@ export function FloorPay() {
     <section className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-gray-900">Floor pay</h2>
+          <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
+            Floor pay
+            {saving ? <Loader2 className="size-3.5 animate-spin text-[var(--scheme)]" /> : null}
+          </h2>
           <p className="text-xs text-gray-500">
             Mark who was in. Unmarked days are not present. Daily pay counts present and half days. Monthly pay is the full amount, and absences are only listed.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setMonth((current) => shiftMonth(current, -1))}>
+          <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => setMonth((current) => shiftMonth(current, -1))}>
             <ChevronLeft className="size-4" />
           </Button>
           <span className="min-w-32 text-center text-sm font-semibold">{label}</span>
-          <Button type="button" variant="outline" size="sm" onClick={() => setMonth((current) => shiftMonth(current, 1))}>
+          <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => setMonth((current) => shiftMonth(current, 1))}>
             <ChevronRight className="size-4" />
           </Button>
         </div>
       </div>
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
+      {loading ? (
+        <PageLoading label="Loading floor pay" variant="table" cols={4} count={4} />
+      ) : (
+      <>
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-gray-500">
         {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((day) => (
           <span key={day}>{day}</span>
@@ -237,6 +257,8 @@ export function FloorPay() {
         </table>
       </div>
       <p className="text-sm font-semibold text-gray-900">Wage owed this month {rupee(data?.total_owed ?? 0)}</p>
+      </>
+      )}
     </section>
   )
 }

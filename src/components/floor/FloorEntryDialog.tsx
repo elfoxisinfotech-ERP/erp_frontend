@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react"
+import { Loader2 } from "lucide-react"
 
 import type { FloorEntry } from "@/components/floor/format"
 import { istToday } from "@/components/floor/dates"
+import { FormBusy } from "@/components/PlantLoader"
 import { Field } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
 import {
@@ -12,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
 import { api, errorMessage, type Page } from "@/lib/api"
 import { departmentLabel } from "@/lib/labels"
 import { cn } from "@/lib/utils"
@@ -42,6 +45,7 @@ export function FloorEntryDialog({
   const [materials, setMaterials] = useState<Named[]>([])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [optionsLoading, setOptionsLoading] = useState(false)
   const [form, setForm] = useState(() =>
     initial
       ? fromEntry(initial)
@@ -51,6 +55,7 @@ export function FloorEntryDialog({
   useEffect(() => {
     if (!open) return
     let alive = true
+    setOptionsLoading(true)
     Promise.all([
       api<Person[]>("/api/departments/workers"),
       api<Page<Named>>("/api/products?page=1&page_size=100&brief=true"),
@@ -63,6 +68,9 @@ export function FloorEntryDialog({
         setMaterials(materialPage.items)
       })
       .catch(() => {})
+      .finally(() => {
+        if (alive) setOptionsLoading(false)
+      })
     return () => {
       alive = false
     }
@@ -152,8 +160,12 @@ export function FloorEntryDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto border-gray-200 bg-white sm:max-w-lg">
+        <FormBusy show={busy} />
         <DialogHeader>
-          <DialogTitle className="text-lg font-bold text-gray-900">{initial ? "Edit log line" : "Log today's work"}</DialogTitle>
+          <DialogTitle className="text-lg font-bold text-gray-900 flex items-center gap-2">
+            {initial ? "Edit log line" : "Log today's work"}
+            {optionsLoading ? <Loader2 className="size-4 animate-spin text-[var(--scheme)]" /> : null}
+          </DialogTitle>
         </DialogHeader>
         <form className="grid gap-3" onSubmit={(event) => void save(event)}>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -175,13 +187,23 @@ export function FloorEntryDialog({
           </div>
           <div className="grid gap-1.5">
             <p className="text-xs font-semibold text-gray-800">People · up to 3</p>
-            <div className="flex flex-wrap gap-1.5">{chips(here)}</div>
-            {elsewhere.length > 0 ? (
+            {optionsLoading && people.length === 0 ? (
               <div className="flex flex-wrap gap-1.5">
-                <span className="w-full text-[10px] font-bold uppercase tracking-wider text-gray-400">Other departments</span>
-                {chips(elsewhere)}
+                <Skeleton className="h-7 w-20 rounded-full" />
+                <Skeleton className="h-7 w-24 rounded-full" />
+                <Skeleton className="h-7 w-16 rounded-full" />
               </div>
-            ) : null}
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5">{chips(here)}</div>
+                {elsewhere.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="w-full text-[10px] font-bold uppercase tracking-wider text-gray-400">Other departments</span>
+                    {chips(elsewhere)}
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_5rem_5.5rem]">
             <Field label="Made" required>
