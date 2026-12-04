@@ -113,6 +113,7 @@ export function demoAnswer(path: string, options: RequestInit = {}): unknown {
     const store = load()
     return { count: store.notices.filter((row) => !row.read_at).length }
   }
+  if (pathname === "/api/reports/inventory/holds") return demoHolds(url)
   if (pathname.startsWith("/api/reports/")) return report(pathname)
   if (pathname.startsWith("/api/trading/summary")) return tradingSummary()
   if (pathname === "/api/trading/items") return tradingItems()
@@ -303,6 +304,17 @@ function dashboard() {
   }
 }
 
+function demoHolds(url: URL) {
+  const id = url.searchParams.get("id")
+  if (id === "demo-material-1") {
+    return [{ quantity: "12", label: "Angle DEMO", kind: "job", to: "/production?job=demo-job-1" }]
+  }
+  if (id === "demo-product-1") {
+    return [{ quantity: "4", label: "Order · Harbour Stores DEMO", kind: "order", to: "/sales" }]
+  }
+  return []
+}
+
 function report(pathname: string) {
   const store = load()
   if (pathname.endsWith("/sales")) {
@@ -314,8 +326,8 @@ function report(pathname: string) {
   if (pathname.endsWith("/inventory")) {
     return {
       stock: [
-        ...store.products.map((row) => ({ kind: "product", name: row.product_name, on_hand: row.quantity, held: "0", available: row.quantity, status: "ok" })),
-        ...store.materials.map((row) => ({ kind: "material", name: row.name, on_hand: row.quantity, held: "0", available: row.quantity, status: "ok" })),
+        ...store.products.map((row) => ({ id: row.id, kind: "product", name: row.product_name, on_hand: row.quantity, held: row.id === "demo-product-1" ? "4" : "0", available: row.quantity, status: row.id === "demo-product-2" ? "being_manufactured_low" : "normal" })),
+        ...store.materials.map((row) => ({ id: row.id, kind: "raw_material", name: row.name, on_hand: row.quantity, held: row.id === "demo-material-1" ? "12" : "0", available: row.quantity, status: "normal" })),
       ],
       movements: [
         { created_at: new Date().toISOString(), quantity: "4", reason: "DEMO receipt", note: "Scribble count" },

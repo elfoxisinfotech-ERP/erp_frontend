@@ -102,6 +102,7 @@ export function DepartmentsPage() {
   const seesWages = can("manage_staff_users") || can("view_financials")
   const [dialog, setDialog] = useState<"add" | "edit" | "move" | null>(null)
   const [machinesFor, setMachinesFor] = useState<string | null>(null)
+  const [panel, setPanel] = useState<Record<string, "staff" | "floor">>({})
   const [machineName, setMachineName] = useState("")
   const [machineNote, setMachineNote] = useState("")
   const [person, setPerson] = useState(emptyPerson)
@@ -324,45 +325,35 @@ export function DepartmentsPage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-xs text-gray-500">Made {totals(department.output)} in this range</p>
-                  <Link to={`/departments/${department.operation_id}/now`} className="rounded-md bg-[var(--scheme)] px-3 py-1.5 text-xs font-medium text-white">Open screen</Link>
+                  <button
+                    type="button"
+                    className="rounded-md bg-[var(--scheme)] px-3 py-1.5 text-xs font-medium text-white"
+                    onClick={() => setPanel((current) => ({ ...current, [department.operation_id]: "staff" }))}
+                  >
+                    Staff overview
+                  </button>
                   <Button type="button" variant="outline" className="h-8 text-xs" onClick={() => setMachinesFor((current) => current === department.operation_id ? null : department.operation_id)}>Machines</Button>
                 </div>
               </div>
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.4fr)]">
-                <section>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Working now</p>
-                  {department.active.length === 0 ? <p className="mt-2 text-xs text-gray-400">Nothing in this department.</p> : null}
-                  <ul className="mt-2 space-y-2">
-                    {department.active.map((job) => (
-                      <li key={job.job_id} className="rounded-xl border border-gray-100 p-2 text-xs">
-                        <Link to="/production" className="font-semibold text-gray-900 hover:underline">
-                          {job.product_name ?? "Job"} · {amount(job.quantity)}
-                        </Link>
-                        <p className="text-gray-500">
-                          {job.good_quantity != null ? `good ${job.good_quantity} of ${job.quantity}` : amount(job.quantity)}
-                          {job.remaining != null ? ` · still ${job.remaining}` : ""}
-                          {job.problem_reason ? ` · problem: ${job.problem_reason}` : ""}
-                          {(job.outside ?? []).length ? ` · outside ${job.outside?.map((row) => `${row.quantity} at ${row.supplier_name}`).join(", ")}` : ""}
-                        </p>
-                        <p className="text-gray-500">{job.inputs.map((item) => `${item.item_name} ${amount(item.planned_quantity)}`).join(", ") || "No materials listed"}</p>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-                <section>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Recently logged</p>
-                  {department.recent.length === 0 ? <p className="mt-2 text-xs text-gray-400">No lines in this range.</p> : null}
-                  <ul className="mt-2 space-y-2">
-                    {department.recent.map((row, index) => (
-                      <li key={`${row.completed_at}-${index}`} className="text-xs text-gray-700">
-                        <span className="font-semibold">{row.worker_name ?? "Unnamed"}</span> made {amount(row.quantity)} {row.unit ?? ""} {row.product_name ?? ""}
-                        {row.shared ? " · shared" : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-                <section>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">People</p>
+              <div className="mb-3 flex gap-2">
+                <button
+                  type="button"
+                  className={cn("rounded-md px-3 py-1.5 text-xs font-medium", (panel[department.operation_id] ?? "staff") === "staff" ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "text-[var(--ink-muted)]")}
+                  onClick={() => setPanel((current) => ({ ...current, [department.operation_id]: "staff" }))}
+                >
+                  Staff
+                </button>
+                <button
+                  type="button"
+                  className={cn("rounded-md px-3 py-1.5 text-xs font-medium", panel[department.operation_id] === "floor" ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "text-[var(--ink-muted)]")}
+                  onClick={() => setPanel((current) => ({ ...current, [department.operation_id]: "floor" }))}
+                >
+                  Working now
+                </button>
+              </div>
+              {(panel[department.operation_id] ?? "staff") === "staff" ? (
+              <section>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">People in this department</p>
                   <div className="mt-2 overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="text-[10px] uppercase tracking-wider text-gray-400">
@@ -397,8 +388,43 @@ export function DepartmentsPage() {
                       </tbody>
                     </table>
                   </div>
+              </section>
+              ) : (
+              <div className="grid gap-4 lg:grid-cols-2">
+                <section>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Working now</p>
+                  {department.active.length === 0 ? <p className="mt-2 text-xs text-gray-400">Nothing in this department.</p> : null}
+                  <ul className="mt-2 space-y-2">
+                    {department.active.map((job) => (
+                      <li key={job.job_id} className="rounded-xl border border-gray-100 p-2 text-xs">
+                        <Link to="/production" className="font-semibold text-gray-900 hover:underline">
+                          {job.product_name ?? "Job"} · {amount(job.quantity)}
+                        </Link>
+                        <p className="text-gray-500">
+                          {job.good_quantity != null ? `good ${job.good_quantity} of ${job.quantity}` : amount(job.quantity)}
+                          {job.remaining != null ? ` · still ${job.remaining}` : ""}
+                          {job.problem_reason ? ` · problem: ${job.problem_reason}` : ""}
+                          {(job.outside ?? []).length ? ` · outside ${job.outside?.map((row) => `${row.quantity} at ${row.supplier_name}`).join(", ")}` : ""}
+                        </p>
+                        <p className="text-gray-500">{job.inputs.map((item) => `${item.item_name} ${amount(item.planned_quantity)}`).join(", ") || "No materials listed"}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+                <section>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Recently logged</p>
+                  {department.recent.length === 0 ? <p className="mt-2 text-xs text-gray-400">No lines in this range.</p> : null}
+                  <ul className="mt-2 space-y-2">
+                    {department.recent.map((row, index) => (
+                      <li key={`${row.completed_at}-${index}`} className="text-xs text-gray-700">
+                        <span className="font-semibold">{row.worker_name ?? "Unnamed"}</span> made {amount(row.quantity)} {row.unit ?? ""} {row.product_name ?? ""}
+                        {row.shared ? " · shared" : ""}
+                      </li>
+                    ))}
+                  </ul>
                 </section>
               </div>
+              )}
               {(department.machines ?? []).some((machine) => machine.status === "down") ? (
                 <p className="mt-3 text-xs text-rose-700">Down: {(department.machines ?? []).filter((machine) => machine.status === "down").map((machine) => machine.name).join(", ")}</p>
               ) : null}

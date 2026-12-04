@@ -1,9 +1,9 @@
-import { useRef, useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react"
 import { Link, useNavigate } from "react-router-dom"
+import { Eye } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
 import { AuthCard } from "@/components/AuthCard"
-import { FormBusy } from "@/components/PlantLoader"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -17,7 +17,13 @@ export function LoginPage() {
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   const lock = useRef(false)
+
+  function reveal(event: ReactPointerEvent<HTMLButtonElement>) {
+    event.preventDefault()
+    setShowPassword(true)
+  }
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
@@ -52,8 +58,7 @@ export function LoginPage() {
         </Link>
       }
     >
-      <form className="relative grid gap-4" onSubmit={(event) => void onSubmit(event)}>
-        <FormBusy show={pending} label="Signing in" />
+      <form className="grid gap-4" onSubmit={(event) => void onSubmit(event)}>
         <div className="grid gap-1.5">
           <Label htmlFor="email" className="text-xs font-semibold text-gray-700">Work Email Address</Label>
           <Input
@@ -67,18 +72,47 @@ export function LoginPage() {
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="password" className="text-xs font-semibold text-gray-700">Password</Label>
-          <Input
-            id="password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
+          <div className="relative">
+            <Input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="pr-11"
+              required
+            />
+            <button
+              type="button"
+              aria-label={showPassword ? "Hide password" : "Show password while held"}
+              className="absolute top-1/2 right-1.5 grid size-8 -translate-y-1/2 place-items-center rounded-md text-[var(--ink-soft)] hover:text-[var(--ink)]"
+              onPointerDown={reveal}
+              onPointerUp={() => setShowPassword(false)}
+              onPointerLeave={() => setShowPassword(false)}
+              onPointerCancel={() => setShowPassword(false)}
+              onKeyDown={(event) => {
+                if (event.key === " " || event.key === "Enter") {
+                  event.preventDefault()
+                  setShowPassword(true)
+                }
+              }}
+              onKeyUp={() => setShowPassword(false)}
+              onBlur={() => setShowPassword(false)}
+            >
+              <Eye className="size-4" />
+            </button>
+          </div>
         </div>
         {error ? <p className="rounded-lg border border-[var(--destructive)]/40 bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)] px-3 py-2 text-sm text-[#fda4af]">{error}</p> : null}
-        <Button type="submit" disabled={pending} className="h-11 w-full">
-          {pending ? "Signing in…" : "Sign in"}
+        <Button type="submit" disabled={pending} className="h-11 w-full" aria-busy={pending}>
+          {pending ? (
+            <span className="relative grid size-6 place-items-center rounded-md bg-[var(--scheme-fg)] text-[var(--scheme)] text-xs font-bold">
+              S
+              <span className="absolute -bottom-0.5 -right-0.5 size-2.5 grid place-items-center rounded-full border border-[var(--scheme)] bg-[var(--surface)]">
+                <span className="size-1.5 rounded-full bg-[var(--money-up)] animate-[pulse-dot_1.5s_ease-in-out_infinite]" />
+              </span>
+            </span>
+          ) : "Sign in"}
         </Button>
       </form>
     </AuthCard>
