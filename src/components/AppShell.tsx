@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { NavLink, useLocation, useNavigate, useOutlet } from "react-router-dom"
 import { Bell, ChevronDown, LogOut, Menu, Moon, PanelLeft, Sun, X } from "lucide-react"
 
@@ -174,6 +174,9 @@ export function AppShell() {
       new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }),
     )
   }, [location.pathname])
+  useLayoutEffect(() => {
+    document.documentElement.dispatchEvent(new CustomEvent("erp-page", { detail: location.pathname }))
+  }, [location.pathname])
   const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem(STORAGE_KEY) === "1")
   const [mobileOpen, setMobileOpen] = useState(false)
   const [company, setCompany] = useState("Sai Daya Steel")
@@ -190,6 +193,15 @@ export function AppShell() {
     COMMERCE: true,
     ADMINISTRATION: true,
   })
+
+  function anchorPage() {
+    const stage = document.querySelector<HTMLElement>(".app-shell-stage")
+    if (!stage) return
+    const rect = stage.getBoundingClientRect()
+    const x = rect.width * 0.78
+    const y = window.innerHeight / 2 - rect.top
+    stage.style.transformOrigin = `${x}px ${y}px`
+  }
 
   function toggleTheme() {
     if (onColourPaletter) return
@@ -283,27 +295,32 @@ export function AppShell() {
 
   return (
     <PageChromeProvider scrolled={scrolled}>
-    <div className="app-root min-h-svh bg-[var(--canvas)] text-[var(--ink)]">
+    <div className="app-root min-h-svh overflow-x-hidden bg-[var(--canvas)] text-[var(--ink)]" data-drawer={mobileOpen ? "open" : "closed"}>
       {isDemo() ? <DemoWatermark /> : null}
 
       {/* ── Mobile slide-over backdrop ─────────────────────── */}
-      {mobileOpen && (
-        <button
-          type="button"
-          aria-label="Close navigation"
-          className="fixed inset-0 z-40 bg-zinc-950/60 backdrop-blur-xs lg:hidden animate-fade-in"
-          onClick={() => setMobileOpen(false)}
-        />
-      )}
+      <button
+        type="button"
+        aria-label="Close navigation"
+        aria-hidden={!mobileOpen}
+        tabIndex={mobileOpen ? 0 : -1}
+        className={cn(
+          "fixed inset-0 z-40 bg-transparent transition-opacity duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] lg:hidden",
+          mobileOpen ? "opacity-100" : "pointer-events-none opacity-0",
+        )}
+        onClick={() => setMobileOpen(false)}
+      />
 
       {/* ── Sidebar (desktop + mobile slide-over) ─────────── */}
       <aside
         className={cn(
-          "app-sidebar fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[var(--line)] bg-[var(--sidebar)]",
-          "transition-[width,transform] duration-200 ease-out",
+          "app-sidebar fixed inset-y-0 left-0 z-50 flex origin-left flex-col border-r border-[var(--line)] bg-[var(--sidebar)]",
+          "transition-[width,transform,translate,scale] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]",
           "w-72 max-w-[85vw] lg:max-w-none",
           collapsed ? "lg:w-16" : "lg:w-64",
-          mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
+          mobileOpen
+            ? "pointer-events-auto translate-x-0 scale-x-100"
+            : "pointer-events-none -translate-x-full scale-x-90 lg:pointer-events-auto lg:translate-x-0 lg:scale-x-100",
         )}
       >
         <div className={cn(
@@ -407,7 +424,7 @@ export function AppShell() {
 
       {/* ── Main content area ─────────────────────────────── */}
       <div className={cn(
-        "flex min-h-svh flex-col transition-[padding] duration-200 ease-out min-w-0 w-full max-w-full overflow-x-hidden",
+        "app-shell-stage flex min-h-svh flex-col min-w-0 w-full max-w-full overflow-x-hidden",
         collapsed ? "lg:pl-16" : "lg:pl-64",
       )}>
 
@@ -426,7 +443,10 @@ export function AppShell() {
           <button
             type="button"
             className="grid size-9 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] lg:hidden transition-colors"
-            onClick={() => setMobileOpen(true)}
+            onClick={() => {
+              anchorPage()
+              setMobileOpen(true)
+            }}
           >
             <Menu className="size-4.5" />
           </button>

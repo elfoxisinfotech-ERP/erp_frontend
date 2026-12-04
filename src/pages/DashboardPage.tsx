@@ -17,6 +17,7 @@ import {
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { PageLoading } from "@/components/PlantLoader"
+import { HoldToOpen } from "@/components/HoldToOpen"
 import { Notice, PageTitle, StatCard } from "@/components/plant-ui"
 import { api, errorMessage, peek } from "@/lib/api"
 import { isDemo } from "@/lib/demo"
@@ -162,7 +163,8 @@ export function DashboardPage() {
       {/* Asymmetrical 12-column Executive Overview Grid */}
       <div className="stagger-grid grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Deliveries & Floor Operations (7 cols) */}
-        <section className="interactive-card lg:col-span-7 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-7 overflow-hidden">
+        <HoldToOpen to="/production" className="lg:col-span-7">
+        <section className="interactive-card rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-7 overflow-hidden">
           <div className="flex items-center justify-between gap-2 pb-5">
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="size-2 rounded-full bg-[var(--scheme)] shrink-0" />
@@ -206,9 +208,11 @@ export function DashboardPage() {
             </p>
           ) : null}
         </section>
+        </HoldToOpen>
 
         {/* Billing & Orders Summary (5 cols) */}
-        <section className="interactive-card lg:col-span-5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-7 overflow-hidden">
+        <HoldToOpen to="/sales" className="lg:col-span-5">
+        <section className="interactive-card rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-7 overflow-hidden">
           <div className="flex items-center justify-between gap-2 pb-5">
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="size-2 rounded-full bg-[var(--scheme)] shrink-0" />
@@ -244,57 +248,72 @@ export function DashboardPage() {
             </div>
           </div>
         </section>
+        </HoldToOpen>
       </div>
 
       {/* KPI Stat Cards Grid */}
       <div className="stagger-grid grid w-full grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard
-          label="My Open Stages"
-          value={data?.my_jobs ?? "–"}
-          icon={Wrench}
-          hint="Assigned to your role"
-        />
-        <LowStockCard items={data?.low_stock_items ?? []} count={data?.low_stock ?? 0} />
-        <StatCard
-          label="Pending Approvals"
-          value={data?.approvals ?? "–"}
-          icon={Clock}
-          hint="Inspection sign-off"
-        />
-        <StatCard
-          label="Incoming Shipments"
-          value={data?.incoming_shipments ?? "–"}
-          icon={Truck}
-          hint="Scheduled material"
-        />
+        <HoldToOpen to="/production">
+          <StatCard
+            label="My Open Stages"
+            value={data?.my_jobs ?? "–"}
+            icon={Wrench}
+            hint="Assigned to your role"
+          />
+        </HoldToOpen>
+        <HoldToOpen to="/trading" className={ (data?.low_stock ?? 0) > 0 ? "col-span-2" : undefined }>
+          <LowStockCard items={data?.low_stock_items ?? []} count={data?.low_stock ?? 0} />
+        </HoldToOpen>
+        <HoldToOpen to="/accountant/jobs">
+          <StatCard
+            label="Pending Approvals"
+            value={data?.approvals ?? "–"}
+            icon={Clock}
+            hint="Inspection sign-off"
+          />
+        </HoldToOpen>
+        <HoldToOpen to="/purchases">
+          <StatCard
+            label="Incoming Shipments"
+            value={data?.incoming_shipments ?? "–"}
+            icon={Truck}
+            hint="Scheduled material"
+          />
+        </HoldToOpen>
 
         {roleCan(user?.role_name, "manage_sales") ? (
-          <StatCard
-            label="Unpaid Invoices"
-            value={data?.unpaid_invoices ?? "–"}
-            icon={Receipt}
-            hint="Awaiting payment"
-          />
+          <HoldToOpen to="/sales">
+            <StatCard
+              label="Unpaid Invoices"
+              value={data?.unpaid_invoices ?? "–"}
+              icon={Receipt}
+              hint="Awaiting payment"
+            />
+          </HoldToOpen>
         ) : null}
 
         {roleCan(user?.role_name, "view_financials") && data?.sales?.total_sales != null ? (
-          <StatCard
-            label="Total Sales (GST)"
-            value={`₹${Number(data.sales.total_sales).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
-            icon={TrendingUp}
-            hint="Gross billing"
-            money
-            trend={{ text: "Active", positive: true }}
-          />
+          <HoldToOpen to="/sales">
+            <StatCard
+              label="Total Sales (GST)"
+              value={`₹${Number(data.sales.total_sales).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`}
+              icon={TrendingUp}
+              hint="Gross billing"
+              money
+              trend={{ text: "Active", positive: true }}
+            />
+          </HoldToOpen>
         ) : null}
 
         {data?.sales ? (
-          <StatCard
-            label="Open Orders"
-            value={data.sales.pending_orders}
-            icon={ShoppingBag}
-            hint="In dispatch pipeline"
-          />
+          <HoldToOpen to="/sales">
+            <StatCard
+              label="Open Orders"
+              value={data.sales.pending_orders}
+              icon={ShoppingBag}
+              hint="In dispatch pipeline"
+            />
+          </HoldToOpen>
         ) : null}
       </div>
 
@@ -302,11 +321,11 @@ export function DashboardPage() {
 
       {data ? (
         <div className="stagger-grid grid grid-cols-2 gap-4 sm:grid-cols-5">
-          <StatCard label="Incoming deliveries" value={data.incoming_shipments} />
-          <StatCard label="Active jobs" value={data.production?.jobs_in_progress ?? 0} />
-          <StatCard label="Completed jobs" value={data.production?.completed_jobs ?? 0} />
-          <StatCard label="Unpaid billings" value={data.unpaid_invoices} />
-          <StatCard label="Open sales" value={data.sales?.pending_orders ?? 0} />
+          <HoldToOpen to="/purchases"><StatCard label="Incoming deliveries" value={data.incoming_shipments} /></HoldToOpen>
+          <HoldToOpen to="/production"><StatCard label="Active jobs" value={data.production?.jobs_in_progress ?? 0} /></HoldToOpen>
+          <HoldToOpen to="/production"><StatCard label="Completed jobs" value={data.production?.completed_jobs ?? 0} /></HoldToOpen>
+          <HoldToOpen to="/sales"><StatCard label="Unpaid billings" value={data.unpaid_invoices} /></HoldToOpen>
+          <HoldToOpen to="/sales"><StatCard label="Open sales" value={data.sales?.pending_orders ?? 0} /></HoldToOpen>
         </div>
       ) : null}
 
@@ -492,10 +511,7 @@ function SyncBadge({ state }: { state: SyncState }) {
 function LowStockCard({ items, count }: { items: LowStockItem[]; count: number }) {
   const short = count > 0
   return (
-    <div className={cn(
-      "interactive-card rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6 min-w-0 flex flex-col overflow-hidden",
-      short && "col-span-2",
-    )}>
+    <div className="interactive-card rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6 min-w-0 flex flex-col overflow-hidden">
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-medium uppercase tracking-wide text-[var(--ink-soft)]">Low Stock Alert</p>
         <div className="grid size-8 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-muted)]">

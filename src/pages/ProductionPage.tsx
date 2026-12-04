@@ -334,6 +334,7 @@ export function ProductionPage() {
   const [statusFilter, setStatusFilter] = useState("all")
   const [sortBy, setSortBy] = useState("newest")
   const [operations, setOperations] = useState<{ id: string; name: string }[]>([])
+  const [deskMachines, setDeskMachines] = useState<{ id: string; name: string; status: string }[]>([])
   const [summary, setSummary] = useState<FloorSummary | null>(null)
   const [entries, setEntries] = useState<FloorEntry[]>([])
   const [floorLoading, setFloorLoading] = useState(true)
@@ -461,6 +462,46 @@ export function ProductionPage() {
       alive = false
     }
   }, [rangeFrom, rangeTo, dept])
+
+  const jobParam = searchParams.get("job")
+  const openedJob = useRef<string | null>(null)
+  useEffect(() => {
+    if (!jobParam || openedJob.current === jobParam) return
+    openedJob.current = jobParam
+    let alive = true
+    api<Detail>(`/api/production-jobs/${jobParam}`)
+      .then((job) => {
+        if (!alive) return
+        const inputs = job.inputs ?? []
+        setSelected({ ...job, inputs })
+        setPlans(Object.fromEntries(inputs.map((row) => [row.id, row.planned_quantity])))
+      })
+      .catch((caught) => {
+        if (alive) setError(errorMessage(caught))
+      })
+    return () => {
+      alive = false
+    }
+  }, [jobParam])
+
+  const deskOperation = selected?.stages.find((stage) => stage.status === "active")?.operation_id
+  useEffect(() => {
+    if (!deskOperation) {
+      setDeskMachines([])
+      return
+    }
+    let alive = true
+    api<{ id: string; name: string; status: string }[]>(`/api/machines?operation_id=${deskOperation}`)
+      .then((rows) => {
+        if (alive) setDeskMachines(rows)
+      })
+      .catch(() => {
+        if (alive) setDeskMachines([])
+      })
+    return () => {
+      alive = false
+    }
+  }, [deskOperation])
 
   function show(job: Detail) {
     const inputs = job.inputs ?? []
@@ -1427,6 +1468,7 @@ export function ProductionPage() {
                           kind: input.kind,
                           taken_quantity: input.taken_quantity,
                         }))}
+                        machines={deskMachines}
                         stage={{ ...active, operation_id: active.operation_id }}
                         post={async (path, body) => {
                           const suffix = path.replace(`/api/production-jobs/${selected.id}`, "")

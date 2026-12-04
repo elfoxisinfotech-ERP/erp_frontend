@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useMemo, useState, useEffect } from "react"
 import { Link } from "react-router-dom"
 import {
   BarChart3,
@@ -13,8 +13,10 @@ import {
 
 import { useAuth } from "@/auth/AuthContext"
 import { PageLoading } from "@/components/PlantLoader"
+import { HoldToOpen } from "@/components/HoldToOpen"
 import { Notice, PageTitle, StatCard, StatusBadge } from "@/components/plant-ui"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { roleCan } from "@/lib/access"
 import { departmentLabel } from "@/lib/labels"
@@ -23,7 +25,31 @@ import { cn } from "@/lib/utils"
 
 type Sales = { total_orders: number; pending_orders: number; total_sales?: string; gst_sales?: string; non_gst_sales?: string }
 type Production = { total_jobs: number; completed_jobs: number; jobs_in_progress: number; pending_jobs: number }
-type Stock = { kind: string; name: string; on_hand: string; held: string; available: string; status: string }
+type Stock = { id?: string; kind: string; name: string; on_hand: string; held: string; available: string; status: string }
+type Hold = { quantity: string; label: string; kind: string; to: string | null }
+
+function statusRank(status: string) {
+  const low = status === "low" || status === "low_stock" || status.endsWith("_low")
+  const base = status.replace(/_low$/, "")
+  if (low) return 0
+  if (base === "being_manufactured") return 1
+  if (base === "in_use") return 2
+  return 3
+}
+
+function StockStatus({ status }: { status: string }) {
+  const low = status === "low" || status === "low_stock" || status.endsWith("_low")
+  const base = status.replace(/_low$/, "")
+  if (!low && base !== "being_manufactured") return <StatusBadge status={status} />
+  return (
+    <span className="inline-flex flex-wrap justify-center gap-1">
+      {base && base !== "low" && base !== "low_stock" ? (
+        <StatusBadge status={base === "being_manufactured" ? "manufactured" : base} label={base.replaceAll("_", " ")} />
+      ) : null}
+      {low ? <StatusBadge status="low_stock" label="Low" /> : null}
+    </span>
+  )
+}
 type Movement = { created_at: string; quantity: string; reason: string; note: string | null }
 type Shop = {
   yields: { name: string; good: string; scrap: string }[]
@@ -61,6 +87,11 @@ export function ReportsPage() {
   const seesWages = roleCan(user?.role_name, "manage_staff_users") || roleCan(user?.role_name, "view_financials")
   const [wageOwed, setWageOwed] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [stockSort, setStockSort] = useState<{ key: "kind" | "status"; dir: "asc" | "desc" }>({ key: "kind", dir: "asc" })
+  const [holdsFor, setHoldsFor] = useState<Stock | null>(null)
+  const [holds, setHolds] = useState<Hold[]>([])
+  const [holdsError, setHoldsError] = useState("")
+  const [holdsLoading, setHoldsLoading] = useState(false)
 
   useEffect(() => {
     Promise.all([
@@ -81,6 +112,38 @@ export function ReportsPage() {
       .catch((caught) => setError(errorMessage(caught)))
       .finally(() => setLoading(false))
   }, [seesWages])
+
+  const orderedStock = useMemo(() => {
+    const copy = [...stock]
+    copy.sort((left, right) => {
+      const factor = stockSort.dir === "asc" ? 1 : -1
+      if (stockSort.key === "kind") {
+        const rank = (kind: string) => (kind === "product" ? 0 : 1)
+        return (rank(left.kind) - rank(right.kind) || left.name.localeCompare(right.name)) * factor
+      }
+      return (statusRank(left.status) - statusRank(right.status) || left.name.localeCompare(right.name)) * factor
+    })
+    return copy
+  }, [stock, stockSort])
+
+  function toggleStockSort(key: "kind" | "status") {
+    setStockSort((current) => current.key === key
+      ? { key, dir: current.dir === "asc" ? "desc" : "asc" }
+      : { key, dir: "asc" })
+  }
+
+  function openHolds(row: Stock) {
+    if (!row.id || Number(row.held) <= 0) return
+    setHoldsFor(row)
+    setHolds([])
+    setHoldsError("")
+    setHoldsLoading(true)
+    const kind = row.kind === "product" ? "product" : "raw_material"
+    api<Hold[]>(`/api/reports/inventory/holds?kind=${kind}&id=${row.id}`)
+      .then(setHolds)
+      .catch((caught) => setHoldsError(errorMessage(caught)))
+      .finally(() => setHoldsLoading(false))
+  }
 
   return (
     <div className="space-y-6">
@@ -124,37 +187,45 @@ export function ReportsPage() {
         <>
           {/* KPI Cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Sales Orders"
-          value={sales?.total_orders ?? "–"}
-          icon={ShoppingBag}
-          color="blue"
-          hint={`Open in pipeline: ${sales?.pending_orders ?? 0}`}
-        />
-        {money ? (
+        <HoldToOpen to="/sales">
           <StatCard
-            label="Total Sales Billing"
-            value={sales?.total_sales ? rupees(sales.total_sales) : "–"}
-            icon={TrendingUp}
-            money
-            color="emerald"
-            hint={`GST Component: ${rupees(sales?.gst_sales ?? 0)}`}
+            label="Sales Orders"
+            value={sales?.total_orders ?? "–"}
+            icon={ShoppingBag}
+            color="blue"
+            hint={`Open in pipeline: ${sales?.pending_orders ?? 0}`}
           />
+        </HoldToOpen>
+        {money ? (
+          <HoldToOpen to="/sales">
+            <StatCard
+              label="Total Sales Billing"
+              value={sales?.total_sales ? rupees(sales.total_sales) : "–"}
+              icon={TrendingUp}
+              money
+              color="emerald"
+              hint={`GST Component: ${rupees(sales?.gst_sales ?? 0)}`}
+            />
+          </HoldToOpen>
         ) : null}
-        <StatCard
-          label="Total Plant Jobs"
-          value={production?.total_jobs ?? "–"}
-          icon={Factory}
-          color="indigo"
-          hint={`Completed batches: ${production?.completed_jobs ?? 0}`}
-        />
-        <StatCard
-          label="Tracked Inventory Items"
-          value={stock.length}
-          icon={Boxes}
-          color="amber"
-          hint="Sheets, coils & finishes"
-        />
+        <HoldToOpen to="/production">
+          <StatCard
+            label="Active plant jobs"
+            value={(production?.jobs_in_progress ?? 0) + (production?.pending_jobs ?? 0)}
+            icon={Factory}
+            color="indigo"
+            hint={`Completed batches: ${production?.completed_jobs ?? 0}`}
+          />
+        </HoldToOpen>
+        <HoldToOpen to="/trading">
+          <StatCard
+            label="Tracked Inventory Items"
+            value={stock.length}
+            icon={Boxes}
+            color="amber"
+            hint="Sheets, coils & finishes"
+          />
+        </HoldToOpen>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -228,11 +299,19 @@ export function ReportsPage() {
             <TableHeader className="bg-gray-50/50">
               <TableRow className="border-gray-100">
                 <TableHead className="text-xs font-bold text-gray-700">Item Name</TableHead>
-                <TableHead className="text-xs font-bold text-gray-700">Category</TableHead>
+                <TableHead className="text-xs font-bold text-gray-700">
+                  <button type="button" className="uppercase" onClick={() => toggleStockSort("kind")}>
+                    Category {stockSort.key === "kind" ? (stockSort.dir === "asc" ? "↑" : "↓") : ""}
+                  </button>
+                </TableHead>
                 <TableHead className="text-xs font-bold text-gray-700 text-right">Physical On Hand</TableHead>
                 <TableHead className="text-xs font-bold text-gray-700 text-right">Allocated / Held</TableHead>
                 <TableHead className="text-xs font-bold text-gray-700 text-right">Free / Available</TableHead>
-                <TableHead className="text-xs font-bold text-gray-700 text-center">Status</TableHead>
+                <TableHead className="text-xs font-bold text-gray-700 text-center">
+                  <button type="button" className="uppercase" onClick={() => toggleStockSort("status")}>
+                    Status {stockSort.key === "status" ? (stockSort.dir === "asc" ? "↑" : "↓") : ""}
+                  </button>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -243,19 +322,28 @@ export function ReportsPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                stock.map((row) => (
-                  <TableRow key={`${row.kind}-${row.name}`} className="border-gray-100 hover:bg-gray-50/80">
+                orderedStock.map((row) => (
+                  <TableRow key={`${row.kind}-${row.id ?? row.name}`} className="border-gray-100 hover:bg-gray-50/80">
                     <TableCell className="font-semibold text-gray-900">{row.name}</TableCell>
                     <TableCell>
-                      <span className="inline-block rounded-md border border-gray-200 bg-gray-100/70 px-2 py-0.5 text-xs font-medium text-gray-700 capitalize">
-                        {row.kind}
+                      <span className="inline-block rounded-md border border-gray-200 bg-gray-100/70 px-2 py-0.5 text-xs font-medium text-gray-900 capitalize">
+                        {row.kind === "product" ? "Product" : "Raw material"}
                       </span>
                     </TableCell>
                     <TableCell className="text-right font-medium text-gray-700">{row.on_hand}</TableCell>
-                    <TableCell className="text-right font-semibold text-amber-700">{row.held}</TableCell>
+                    <TableCell className="text-right font-semibold text-amber-700">
+                      <button
+                        type="button"
+                        className="underline-offset-2 hover:underline disabled:no-underline"
+                        disabled={!row.id || Number(row.held) <= 0}
+                        onClick={() => openHolds(row)}
+                      >
+                        {row.held}
+                      </button>
+                    </TableCell>
                     <TableCell className="text-right font-bold text-green-700">{row.available}</TableCell>
                     <TableCell className="text-center">
-                      <StatusBadge status={row.status} />
+                      <StockStatus status={row.status} />
                     </TableCell>
                   </TableRow>
                 ))
@@ -314,7 +402,7 @@ export function ReportsPage() {
                         </span>
                       </TableCell>
                       <TableCell>
-                        <span className="inline-block rounded-md border border-gray-200 bg-gray-100/70 px-2 py-0.5 text-xs font-medium text-gray-700 capitalize">
+                        <span className="inline-block rounded-md border border-gray-200 bg-gray-100/70 px-2 py-0.5 text-xs font-medium text-gray-900 capitalize">
                           {row.reason.replaceAll("_", " ")}
                         </span>
                       </TableCell>
@@ -326,6 +414,27 @@ export function ReportsPage() {
           </Table>
         </div>
       </div>
+      <Dialog open={holdsFor != null} onOpenChange={(open) => { if (!open) setHoldsFor(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Held for {holdsFor?.name}</DialogTitle>
+          </DialogHeader>
+          {holdsError ? <p className="text-sm text-[#fda4af]">{holdsError}</p> : null}
+          {holdsLoading ? <p className="text-sm text-[var(--ink-muted)]">Looking up the holds.</p> : null}
+          {!holdsLoading && holds.length === 0 && !holdsError ? <p className="text-sm text-[var(--ink-muted)]">Nothing is holding this stock.</p> : null}
+          <ul className="space-y-2">
+            {holds.map((hold, index) => (
+              <li key={`${hold.kind}-${hold.label}-${index}`} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--line)] px-3 py-2 text-sm">
+                <span className="text-[var(--ink)]">{hold.label}</span>
+                <span className="flex items-center gap-3">
+                  <span className="font-semibold text-amber-700">{hold.quantity}</span>
+                  {hold.to ? <Link className="text-xs font-medium text-[var(--scheme)]" to={hold.to} onClick={() => setHoldsFor(null)}>Open</Link> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
       </>
       )}
     </div>
