@@ -706,3 +706,12 @@ html:not(.dark) .tone-slate   { background-color: rgba(100, 116, 139, 0.12) !imp
     background-color: var(--surface);
   }
 }
+
+html[data-demo] label::after {
+  content: " DEMO";
+  margin-left: 0.35rem;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+}

@@ -1,3 +1,5 @@
+import { demoAnswer, demoDownload, isDemo } from "@/lib/demo"
+
 export type UserProfile = {
   id: string
   first_name: string
@@ -135,6 +137,15 @@ function refreshSession(): Promise<boolean> {
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase()
+  if (isDemo()) {
+    const data = demoAnswer(path, options)
+    if (method === "GET") memory.set(cacheKey(path), { at: Date.now(), data })
+    else {
+      cacheGeneration += 1
+      memory.clear()
+    }
+    return data as T
+  }
   const key = cacheKey(path)
   if (method === "GET") {
     const hit = memory.get(key)
@@ -209,6 +220,10 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
 }
 
 export async function downloadFile(path: string, filename: string): Promise<void> {
+  if (isDemo()) {
+    await demoDownload(filename)
+    return
+  }
   const pull = () => fetch(path, { credentials: "include" })
   let response = await pull()
   if (response.status === 401) {

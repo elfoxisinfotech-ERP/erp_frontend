@@ -8,6 +8,7 @@ import {
 } from "react"
 
 import { api, type UserProfile } from "@/lib/api"
+import { demoUser, isDemo } from "@/lib/demo"
 import { roleCan } from "@/lib/access"
 
 type AuthState = {
@@ -25,6 +26,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
+    if (isDemo()) {
+      setUser(demoUser())
+      setReady(true)
+      return
+    }
     let active = true
     api<UserProfile>("/api/users/me")
       .then((profile) => {

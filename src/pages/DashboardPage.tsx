@@ -19,6 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { PageLoading } from "@/components/PlantLoader"
 import { Notice, PageTitle, StatCard } from "@/components/plant-ui"
 import { api, errorMessage, peek } from "@/lib/api"
+import { isDemo } from "@/lib/demo"
 import { roleCan } from "@/lib/access"
 import { departmentLabel } from "@/lib/labels"
 import { cn } from "@/lib/utils"
@@ -33,7 +34,7 @@ type LowStockItem = {
   product_type: string | null
 }
 
-type SyncState = "connecting" | "realtime" | "offline" | "server"
+type SyncState = "connecting" | "realtime" | "offline" | "server" | "demo"
 
 type Dashboard = {
   role_name: string
@@ -72,6 +73,10 @@ export function DashboardPage() {
   }, [])
 
   useEffect(() => {
+    if (isDemo()) {
+      setSync("demo")
+      return
+    }
     let stop = false
     async function probe() {
       try {
@@ -452,6 +457,8 @@ function SyncBadge({ state }: { state: SyncState }) {
   const label =
     state === "realtime"
       ? "SYNC: REALTIME"
+      : state === "demo"
+        ? "SYNC: DEMO"
       : state === "offline"
         ? "SYNC: OFFLINE"
         : state === "server"
@@ -464,6 +471,7 @@ function SyncBadge({ state }: { state: SyncState }) {
         state === "realtime" && "sync-live text-[var(--money-up)]",
         state === "offline" && "text-[var(--ink-soft)]",
         state === "server" && "text-amber-300",
+        state === "demo" && "text-[var(--ink-soft)]",
         state === "connecting" && "text-[var(--ink-soft)]",
       )}
     >

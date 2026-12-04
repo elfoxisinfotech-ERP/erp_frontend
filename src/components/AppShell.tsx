@@ -3,7 +3,9 @@ import { NavLink, useLocation, useNavigate, useOutlet } from "react-router-dom"
 import { Bell, ChevronDown, LogOut, Menu, Moon, PanelLeft, Sun, X } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { DemoWatermark } from "@/components/DemoWatermark"
 import { api, prefetch, type UserProfile } from "@/lib/api"
+import { isDemo } from "@/lib/demo"
 import { NAV, type NavItem } from "@/lib/nav"
 import { PageChromeProvider, usePageChrome } from "@/lib/page-chrome"
 import { roleLabel } from "@/lib/roles"
@@ -35,7 +37,7 @@ function HeaderIdentity({ company }: { company: string }) {
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--money-up)] opacity-75" />
             <span className="relative inline-flex size-1.5 rounded-full bg-[var(--money-up)]" />
           </span>
-          Plant live
+          {isDemo() ? "DEMO" : "Plant live"}
         </span>
       </div>
       {chrome && Icon ? (
@@ -282,6 +284,7 @@ export function AppShell() {
   return (
     <PageChromeProvider scrolled={scrolled}>
     <div className="app-root min-h-svh bg-[var(--canvas)] text-[var(--ink)]">
+      {isDemo() ? <DemoWatermark /> : null}
 
       {/* ── Mobile slide-over backdrop ─────────────────────── */}
       {mobileOpen && (
