@@ -187,7 +187,12 @@ async function request<T>(path: string, options: RequestOptions): Promise<T> {
     credentials: "include",
   })
 
-  if (response.status === 401 && !options.retry && path !== "/api/auth/refresh") {
+  if (
+    response.status === 401 &&
+    !options.retry &&
+    path !== "/api/auth/refresh" &&
+    path !== "/api/auth/login"
+  ) {
     const refreshed = await refreshSession()
     if (refreshed) return request<T>(path, { ...options, retry: true })
   }
