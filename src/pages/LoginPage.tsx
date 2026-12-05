@@ -39,7 +39,7 @@ export function LoginPage() {
             body: JSON.stringify({ email, password }),
           })
       setUser(user)
-      navigate(acceptsDemoLogin(email, password) ? "/dashboard" : "/")
+      navigate("/dashboard")
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {
@@ -106,11 +106,14 @@ export function LoginPage() {
         {error ? <p className="rounded-lg border border-[var(--destructive)]/40 bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)] px-3 py-2 text-sm text-[#fda4af]">{error}</p> : null}
         <Button type="submit" disabled={pending} className="h-11 w-full" aria-busy={pending}>
           {pending ? (
-            <span className="relative grid size-6 place-items-center rounded-md bg-[var(--scheme-fg)] text-[var(--scheme)] text-xs font-bold">
-              S
-              <span className="absolute -bottom-0.5 -right-0.5 size-2.5 grid place-items-center rounded-full border border-[var(--scheme)] bg-[var(--surface)]">
-                <span className="size-1.5 rounded-full bg-[var(--money-up)] animate-[pulse-dot_1.5s_ease-in-out_infinite]" />
+            <span className="inline-flex items-center gap-2">
+              <span className="relative grid size-6 place-items-center rounded-md bg-[var(--scheme-fg)] text-[var(--scheme)] text-xs font-bold">
+                S
+                <span className="absolute -bottom-0.5 -right-0.5 size-2.5 grid place-items-center rounded-full border border-[var(--scheme)] bg-[var(--surface)]">
+                  <span className="size-1.5 rounded-full bg-[var(--money-up)] animate-[pulse-dot_1.5s_ease-in-out_infinite]" />
+                </span>
               </span>
+              Signing in
             </span>
           ) : "Sign in"}
         </Button>
