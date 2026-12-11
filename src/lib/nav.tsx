@@ -20,7 +20,7 @@ import {
 
 import { roleCan } from "@/lib/access"
 
-export type NavChild = { to: string; label: string }
+type NavChild = { to: string; label: string }
 
 export type NavItem = {
   to: string

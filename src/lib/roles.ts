@@ -1,6 +1,6 @@
 export const ROLE_ORDER = ["super_admin", "admin", "accountant", "staff"] as const
 
-export const ROLE_LABELS: Record<string, string> = {
+const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super admin",
   admin: "Admin",
   accountant: "Accountant",

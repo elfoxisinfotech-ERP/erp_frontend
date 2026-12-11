@@ -29,7 +29,7 @@ const DRAWER_TABS: { id: PaletteDrawerTab; label: string }[] = [
   { id: "badges", label: "Badges & Tags" },
 ]
 
-export function ColorPickerField({
+function ColorPickerField({
   label,
   value,
   fallbackHex,

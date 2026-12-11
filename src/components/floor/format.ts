@@ -1,7 +1,7 @@
 export type UnitTotal = { unit: string; quantity: string }
 export type ScrapRate = { unit: string; percent: string | null }
 
-export type FloorWorker = { id: string; name: string }
+type FloorWorker = { id: string; name: string }
 
 export type FloorEntry = {
   id: string
@@ -27,7 +27,7 @@ export type FloorEntry = {
   created_at: string
 }
 
-export type DepartmentSummary = {
+type DepartmentSummary = {
   operation_id: string
   name: string
   entries: number

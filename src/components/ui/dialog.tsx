@@ -1,4 +1,13 @@
 import * as React from "react"
+
+let popX = 0
+let popY = 0
+if (typeof document !== "undefined") {
+  document.addEventListener("pointerdown", (event) => {
+    popX = event.clientX
+    popY = event.clientY
+  }, true)
+}
 import { cn } from "cn"
 import { Dialog as DialogPrimitive } from "radix-ui"
 import { Button } from "@/components/ui/button"
@@ -13,10 +22,6 @@ function DialogTrigger(props: React.ComponentProps<typeof DialogPrimitive.Trigge
 function DialogPortal(props: React.ComponentProps<typeof DialogPrimitive.Portal>) {
   return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />
 }
-function DialogClose(props: React.ComponentProps<typeof DialogPrimitive.Close>) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
-}
-
 function DialogOverlay({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
@@ -38,6 +43,13 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & { showCloseButton?: boolean }) {
   const clean = className ? className.replace(/\b(relative|fixed)\b/g, "").trim() : ""
   const hasMaxW = clean && /\b(sm:|md:|lg:)?max-w-/.test(clean)
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  React.useLayoutEffect(() => {
+    const node = contentRef.current
+    if (!node) return
+    const rect = node.getBoundingClientRect()
+    node.style.transformOrigin = `${popX - rect.left}px ${popY - rect.top}px`
+  }, [])
 
   return (
     <DialogPortal>
@@ -45,6 +57,7 @@ function DialogContent({
       {/* Full-screen scroll container — critical for mobile */}
       <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto pointer-events-none">
         <DialogPrimitive.Content
+          ref={contentRef}
           data-slot="dialog-content"
           className={cn(
             // Mobile: slide up from bottom, full width, rounded top corners only
@@ -54,8 +67,7 @@ function DialogContent({
             "border border-[var(--line-strong)] bg-[var(--surface)] p-5 sm:p-6",
             "text-sm text-[var(--ink)] shadow-xl dark:shadow-none",
             "outline-none form-scroll",
-            "duration-200 data-open:animate-in data-open:slide-in-from-bottom-4 sm:data-open:zoom-in-95 sm:data-open:slide-in-from-bottom-0",
-            "data-closed:animate-out data-closed:slide-out-to-bottom-4 sm:data-closed:zoom-out-95",
+            "pop-grow",
             !hasMaxW && "sm:max-w-xl",
             clean
           )}
@@ -121,4 +133,4 @@ function DialogDescription({ className, ...props }: React.ComponentProps<typeof 
   )
 }
 
-export { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogOverlay, DialogPortal, DialogTitle, DialogTrigger }
+export { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger }
