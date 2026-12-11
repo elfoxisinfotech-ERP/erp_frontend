@@ -261,6 +261,13 @@ html.dark {
   from { transform: scaleY(0.2); opacity: 0; }
   to   { transform: scaleY(1); opacity: 1; }
 }
+@keyframes pop-grow {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+.pop-grow {
+  animation: pop-grow 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
 @keyframes markIn {
   from { opacity: 0; transform: scale(0.86); }
   to   { opacity: 1; transform: scale(1); }
@@ -334,11 +341,6 @@ button:not(:disabled):active,
 .page-live {
   animation: slideUp 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-html.hold-fade .page-live,
-html.hold-fade .animate-rise,
-html.hold-fade .stagger-grid > * {
-  animation: none !important;
-}
 
 .app-shell-stage {
   transform-origin: 78% 50vh;
@@ -356,6 +358,36 @@ html.hold-fade .stagger-grid > * {
     transform: none;
     filter: none;
   }
+  .app-root[data-nav="drawer"][data-drawer="open"] .app-shell-stage {
+    transform: perspective(1800px) rotateY(-7deg) scale(0.96);
+    filter: blur(10px);
+  }
+}
+.dash-tiles {
+  display: grid;
+  gap: 16px;
+}
+@media (min-width: 720px) {
+  .dash-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "daily daily ready"
+      "buy sell ready"
+      "low pending ship"
+      "low orders ship"
+      "unpaid unpaid unpaid"
+      "billed billed billed";
+  }
+  .dash-daily { grid-area: daily; }
+  .dash-ready { grid-area: ready; height: auto; }
+  .dash-low { grid-area: low; height: auto; }
+  .dash-buy { grid-area: buy; }
+  .dash-sell { grid-area: sell; }
+  .dash-pending { grid-area: pending; }
+  .dash-orders { grid-area: orders; }
+  .dash-ship { grid-area: ship; height: auto; }
+  .dash-unpaid { grid-area: unpaid; }
+  .dash-billed { grid-area: billed; }
 }
 .mark-in {
   animation: markIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -400,6 +432,9 @@ tbody tr {
   .app-root[data-drawer="open"] .app-shell-stage {
     transform: none !important;
     filter: none !important;
+  }
+  .pop-grow {
+    animation: none !important;
   }
 }
 

@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { NavLink, useLocation, useNavigate, useOutlet } from "react-router-dom"
 import { Bell, ChevronDown, LogOut, Menu, Moon, PanelLeft, Sun, X } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
 import { DemoWatermark } from "@/components/DemoWatermark"
-import { api, prefetch, type UserProfile } from "@/lib/api"
+import { api, prefetch } from "@/lib/api"
 import { isDemo } from "@/lib/demo"
 import { NAV, type NavItem } from "@/lib/nav"
 import { PageChromeProvider, usePageChrome } from "@/lib/page-chrome"
@@ -12,6 +12,7 @@ import { roleLabel } from "@/lib/roles"
 import { cn } from "@/lib/utils"
 
 const STORAGE_KEY = "erp.sidebar.collapsed"
+const NAV_KEY = "erp.sidebar.mode"
 const THEME_KEY = "erp.theme"
 
 type Notice = {
@@ -174,11 +175,10 @@ export function AppShell() {
       new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }),
     )
   }, [location.pathname])
-  useLayoutEffect(() => {
-    document.documentElement.dispatchEvent(new CustomEvent("erp-page", { detail: location.pathname }))
-  }, [location.pathname])
   const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem(STORAGE_KEY) === "1")
+  const [navMode, setNavMode] = useState<"drawer" | "dock">(() => window.localStorage.getItem(NAV_KEY) === "drawer" ? "drawer" : "dock")
   const [mobileOpen, setMobileOpen] = useState(false)
+  const docked = navMode === "dock"
   const [company, setCompany] = useState("Sai Daya Steel")
   const [notices, setNotices] = useState<Notice[]>([])
   const [unread, setUnread] = useState(0)
@@ -214,6 +214,10 @@ export function AppShell() {
   useEffect(() => {
     window.localStorage.setItem(STORAGE_KEY, collapsed ? "1" : "0")
   }, [collapsed])
+
+  useEffect(() => {
+    window.localStorage.setItem(NAV_KEY, navMode)
+  }, [navMode])
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8)
@@ -295,7 +299,7 @@ export function AppShell() {
 
   return (
     <PageChromeProvider scrolled={scrolled}>
-    <div className="app-root min-h-svh overflow-x-hidden bg-[var(--canvas)] text-[var(--ink)]" data-drawer={mobileOpen ? "open" : "closed"}>
+    <div className="app-root min-h-svh overflow-x-hidden bg-[var(--canvas)] text-[var(--ink)]" data-nav={navMode} data-drawer={mobileOpen ? "open" : "closed"}>
       {isDemo() ? <DemoWatermark /> : null}
 
       {/* ── Mobile slide-over backdrop ─────────────────────── */}
@@ -305,7 +309,8 @@ export function AppShell() {
         aria-hidden={!mobileOpen}
         tabIndex={mobileOpen ? 0 : -1}
         className={cn(
-          "fixed inset-0 z-40 bg-transparent transition-opacity duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] lg:hidden",
+          "fixed inset-0 z-40 bg-transparent transition-opacity duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]",
+          docked && "hidden",
           mobileOpen ? "opacity-100" : "pointer-events-none opacity-0",
         )}
         onClick={() => setMobileOpen(false)}
@@ -316,11 +321,11 @@ export function AppShell() {
         className={cn(
           "app-sidebar fixed inset-y-0 left-0 z-50 flex origin-left flex-col border-r border-[var(--line)] bg-[var(--sidebar)]",
           "transition-[width,transform,translate,scale] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]",
-          "w-72 max-w-[85vw] lg:max-w-none",
-          collapsed ? "lg:w-16" : "lg:w-64",
-          mobileOpen
+          docked ? "w-64 max-w-[85vw]" : "w-72 max-w-[85vw]",
+          docked && (collapsed ? "lg:w-16" : "lg:w-64"),
+          docked || mobileOpen
             ? "pointer-events-auto translate-x-0 scale-x-100"
-            : "pointer-events-none -translate-x-full scale-x-90 lg:pointer-events-auto lg:translate-x-0 lg:scale-x-100",
+            : "pointer-events-none -translate-x-full scale-x-90",
         )}
       >
         <div className={cn(
@@ -343,13 +348,30 @@ export function AppShell() {
           )}
 
           {/* Mobile close */}
-          <button
-            type="button"
-            className="ml-auto grid size-8 place-items-center rounded-lg text-[var(--ink-soft)] hover:bg-[var(--hover)] hover:text-[var(--ink)] lg:hidden"
-            onClick={() => setMobileOpen(false)}
-          >
-            <X className="size-4" />
-          </button>
+          {!collapsed ? (
+            <button
+              type="button"
+              className="ml-auto grid size-8 place-items-center rounded-lg text-[var(--ink-soft)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
+              title={docked ? "Open the navigation from the side" : "Pin the navigation on the left"}
+              aria-label={docked ? "Open the navigation from the side" : "Pin the navigation on the left"}
+              onClick={() => {
+                setNavMode(docked ? "drawer" : "dock")
+                setMobileOpen(false)
+              }}
+            >
+              <PanelLeft className="size-4" />
+            </button>
+          ) : null}
+          {!docked ? (
+            <button
+              type="button"
+              className="grid size-8 place-items-center rounded-lg text-[var(--ink-soft)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
+              aria-label="Close navigation"
+              onClick={() => setMobileOpen(false)}
+            >
+              <X className="size-4" />
+            </button>
+          ) : null}
         </div>
 
         {/* Nav links with colorful icon boxes and section groups */}
@@ -425,14 +447,13 @@ export function AppShell() {
       {/* ── Main content area ─────────────────────────────── */}
       <div className={cn(
         "app-shell-stage flex min-h-svh flex-col min-w-0 w-full max-w-full overflow-x-hidden",
-        collapsed ? "lg:pl-16" : "lg:pl-64",
+        docked && (collapsed ? "pl-16 lg:pl-16" : "pl-64"),
       )}>
 
         <header
           className={cn(
             "app-header fixed top-0 right-0 z-30 flex h-16 items-center gap-2 sm:gap-3 px-4 sm:px-6 transition-[left] duration-200 ease-out",
-            "left-0",
-            collapsed ? "lg:left-16" : "lg:left-64",
+            docked ? (collapsed ? "left-16" : "left-64") : "left-0",
             scrolled
               ? "border-b border-[var(--line)] bg-[var(--chrome)]"
               : "border-b border-[var(--line)] bg-[var(--chrome)]",
@@ -442,7 +463,10 @@ export function AppShell() {
           {/* Mobile hamburger */}
           <button
             type="button"
-            className="grid size-9 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] lg:hidden transition-colors"
+            className={cn(
+              "grid size-9 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] transition-colors",
+              docked && "hidden",
+            )}
             onClick={() => {
               anchorPage()
               setMobileOpen(true)
@@ -454,7 +478,10 @@ export function AppShell() {
           {/* Desktop sidebar toggle */}
           <button
             type="button"
-            className="hidden lg:grid size-9 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] transition-colors"
+            className={cn(
+              "size-9 place-items-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] transition-colors",
+              docked ? "hidden lg:grid" : "hidden",
+            )}
             onClick={() => setCollapsed((c) => !c)}
           >
             <PanelLeft className="size-4.5" />
@@ -464,6 +491,7 @@ export function AppShell() {
 
           {/* Right actions */}
           <div className="relative ml-auto flex items-center gap-2.5">
+            <div id="header-range" className="flex items-center" />
             {/* Notification bell */}
             <button
               type="button"
@@ -478,7 +506,7 @@ export function AppShell() {
 
             {/* Notification dropdown */}
             {bellOpen && (
-              <div className="absolute right-0 top-full z-40 mt-2 w-80 overflow-hidden rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] shadow-xl dark:shadow-none animate-scale-in">
+              <div className="pop-grow absolute right-0 top-full z-40 mt-2 w-80 origin-top-right overflow-hidden rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] shadow-xl dark:shadow-none">
                 <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--line)]">
                   <p className="text-[13px] font-semibold tracking-tight text-[var(--ink)]">Notifications</p>
                   {unread > 0 && (
@@ -557,5 +585,3 @@ export function AppShell() {
     </PageChromeProvider>
   )
 }
-
-export type { UserProfile }

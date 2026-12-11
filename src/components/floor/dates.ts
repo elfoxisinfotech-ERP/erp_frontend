@@ -16,7 +16,7 @@ export function shiftDate(iso: string, days: number): string {
   return date.toISOString().slice(0, 10)
 }
 
-export function monthStart(iso: string): string {
+function monthStart(iso: string): string {
   return `${iso.slice(0, 8)}01`
 }
 

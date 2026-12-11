@@ -43,32 +43,6 @@ export function PaymentSummary({
   )
 }
 
-export function PaymentTimeline({ payments }: { payments: PaymentLine[] }) {
-  if (payments.length === 0) return null
-  const ordered = [...payments].sort((left, right) => left.created_at.localeCompare(right.created_at))
-  return (
-    <ol className="mx-auto max-w-md space-y-3 border-l border-[var(--line)] py-1 pl-4">
-      {ordered.map((payment, index) => (
-        <li key={payment.id} className="relative">
-          <span className="absolute -left-[1.2rem] top-1 size-2 rounded-full bg-[var(--scheme)]" />
-          <p className="text-xs font-semibold text-gray-900">
-            Installment {index + 1} · {METHODS.find((item) => item.id === payment.method)?.label ?? payment.method} · {money(Number(payment.amount))}
-          </p>
-          <p className="text-[11px] text-gray-500">
-            {new Date(payment.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
-            {payment.note ? ` · ${payment.note}` : ""}
-          </p>
-          {payment.attachment_id ? (
-            <a className="text-[11px] font-semibold text-[var(--scheme)] hover:underline" href={`/api/attachments/${payment.attachment_id}/file`} target="_blank" rel="noreferrer">
-              Payment photo
-            </a>
-          ) : null}
-        </li>
-      ))}
-    </ol>
-  )
-}
-
 export function RecordPayment({
   invoiceId,
   due,

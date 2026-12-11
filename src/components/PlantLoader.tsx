@@ -27,7 +27,7 @@ export function CardListSkeleton({ count = 3 }: { count?: number }) {
   )
 }
 
-export function TableSkeleton({ rows = 5, cols = 5 }: { rows?: number; cols?: number }) {
+function TableSkeleton({ rows = 5, cols = 5 }: { rows?: number; cols?: number }) {
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]" role="status">
       <div className="flex items-center gap-4 border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-3">
@@ -48,7 +48,7 @@ export function TableSkeleton({ rows = 5, cols = 5 }: { rows?: number; cols?: nu
   )
 }
 
-export function StatGridSkeleton({ count = 4 }: { count?: number }) {
+function StatGridSkeleton({ count = 4 }: { count?: number }) {
   return (
     <div className="grid gap-4 grid-cols-2 lg:grid-cols-4" role="status">
       {Array.from({ length: count }).map((_, i) => (

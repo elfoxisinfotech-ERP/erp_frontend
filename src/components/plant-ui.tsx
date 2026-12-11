@@ -3,7 +3,6 @@ import { createPortal } from "react-dom"
 import { Link, useLocation } from "react-router-dom"
 import { AlertCircle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Info, Search, AlertTriangle } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { navForPath } from "@/lib/nav"
 import { usePageChrome } from "@/lib/page-chrome"
@@ -94,7 +93,7 @@ export function PageTitle({
                 <Info className="size-2.5" />
               </button>
               {guideOpen ? (
-                <div className="absolute top-full left-0 z-30 mt-1.5 w-80 max-w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] p-4 text-left shadow-md dark:shadow-none">
+                <div className="pop-grow absolute top-full left-0 z-30 mt-1.5 w-80 max-w-[min(20rem,calc(100vw-2rem))] origin-top-left rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] p-4 text-left shadow-md dark:shadow-none">
                   <div className="space-y-3">
                     {guide.map((section) => (
                       <section key={section.heading}>
@@ -488,73 +487,6 @@ export function StatCard({
             </span>
           )}
           {hint && <span className="block min-w-0 flex-1 truncate text-xs text-[var(--ink-muted)]">{hint}</span>}
-        </div>
-      )}
-    </div>
-  )
-}
-
-export function CategoryManager({
-  categories, onAdd, onRemove,
-}: {
-  categories: { id: string; name: string }[]
-  onAdd: (name: string) => void
-  onRemove: (id: string) => void
-}) {
-  const [name, setName] = useState("")
-  const [open, setOpen] = useState(false)
-
-  function add() {
-    const next = name.trim()
-    if (!next) return
-    onAdd(next)
-    setName("")
-  }
-
-  return (
-    <div className="rounded-2xl border border-gray-100 bg-white shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
-        <div>
-          <p className="text-sm font-semibold text-gray-900">Categories</p>
-          <p className="text-xs text-gray-500">
-            {categories.length ? `${categories.length} categories` : "No categories yet"}
-          </p>
-        </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => setOpen(v => !v)}>
-          {open ? "Done" : "Manage"}
-        </Button>
-      </div>
-      {open && (
-        <div className="space-y-4 border-t border-gray-50 p-4 bg-gray-50/40 rounded-b-2xl animate-fade-in">
-          <div className="flex flex-wrap gap-2">
-            {categories.length === 0 ? (
-              <span className="text-sm text-gray-400">No categories yet.</span>
-            ) : categories.map((cat) => (
-              <span key={cat.id} className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-800">
-                {cat.name}
-                <button
-                  type="button"
-                  className="text-gray-400 hover:text-red-500 font-bold transition-colors"
-                  onClick={() => onRemove(cat.id)}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <div className="flex-1">
-              <Field label="New category">
-                <Input
-                  value={name}
-                  placeholder="e.g. Stainless coil"
-                  onChange={(e) => setName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add() } }}
-                />
-              </Field>
-            </div>
-            <Button type="button" onClick={add} className="shrink-0">Add</Button>
-          </div>
         </div>
       )}
     </div>

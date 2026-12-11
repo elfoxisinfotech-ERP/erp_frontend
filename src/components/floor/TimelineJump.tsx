@@ -44,7 +44,7 @@ export function TimelineJump() {
         Employee timeline
       </button>
       {open ? (
-        <div className="absolute right-0 z-30 mt-1 w-64 rounded-xl border border-gray-200 bg-white p-2 shadow-lg">
+        <div className="pop-grow absolute right-0 z-30 mt-1 w-64 origin-top-right rounded-xl border border-gray-200 bg-white p-2 shadow-lg">
           <input
             autoFocus
             className="h-8 w-full rounded-lg border border-gray-200 px-2 text-xs"

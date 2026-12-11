@@ -25,7 +25,7 @@ export type ToneSpec = {
   defaultLightText: string
 }
 
-export type StatusBadgeId =
+type StatusBadgeId =
   | "pending"
   | "running"
   | "completed"

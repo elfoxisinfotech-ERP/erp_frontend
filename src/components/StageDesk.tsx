@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { api } from "@/lib/api"
 
-export const PROBLEM_REASONS = [
+const PROBLEM_REASONS = [
   "machine down",
   "no material",
   "waiting for previous stage",
@@ -14,7 +14,7 @@ export const PROBLEM_REASONS = [
   "other",
 ] as const
 
-export const SCRAP_REASONS = [
+const SCRAP_REASONS = [
   "cut wrong",
   "bend crack",
   "wrong angle",

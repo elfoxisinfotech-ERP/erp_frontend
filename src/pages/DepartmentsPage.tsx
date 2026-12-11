@@ -59,6 +59,7 @@ type Recent = {
 type Department = {
   operation_id: string
   name: string
+  default_scrap_percent?: string
   workers: Worker[]
   machines?: Machine[]
   active: ActiveJob[]
@@ -322,6 +323,34 @@ export function DepartmentsPage() {
                 <div className="flex items-center gap-2">
                   <span className="size-2.5 rounded-full" style={{ background: color }} />
                   <h2 className="text-sm font-bold tracking-wide text-gray-900">{departmentLabel(department.name)}</h2>
+                  {can("edit_inventory") ? (
+                    <label className="flex items-center gap-1 text-[11px] font-medium text-[var(--ink-soft)]">
+                      Scrap %
+                      <input
+                        key={`${department.operation_id}-${department.default_scrap_percent ?? "5"}`}
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.01"
+                        defaultValue={department.default_scrap_percent ?? "5"}
+                        aria-label={`Scrap percent for ${departmentLabel(department.name)}`}
+                        className="h-8 w-16 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-xs text-[var(--ink)]"
+                        onBlur={(event) => {
+                          const next = event.target.value
+                          const current = department.default_scrap_percent ?? "5"
+                          if (next === "" || next === current) return
+                          void api(`/api/operations/${department.operation_id}`, {
+                            method: "PATCH",
+                            body: JSON.stringify({ default_scrap_percent: next }),
+                          })
+                            .then(() => load())
+                            .catch((caught) => setError(errorMessage(caught)))
+                        }}
+                      />
+                    </label>
+                  ) : (
+                    <span className="text-[11px] text-[var(--ink-soft)]">Scrap {department.default_scrap_percent ?? "5"}%</span>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-xs text-gray-500">Made {totals(department.output)} in this range</p>

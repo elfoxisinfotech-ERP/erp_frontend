@@ -82,6 +82,7 @@ type Stage = {
   problem_machine_name?: string | null
   allows_send_out?: boolean
   standard_scrap_percent?: string | null
+  finish_quantity?: string
   outside_quantity?: string
   sends?: { id: string; supplier_name: string; still_out: string; sent_on: string; supplier_id: string; quantity: string }[]
 }
@@ -1458,8 +1459,8 @@ export function ProductionPage() {
                       <StageDesk
                         jobId={selected.id}
                         jobStatus={selected.status}
-                        quantity={selected.quantity}
-                        remaining={String(Math.max(0, Number(selected.quantity) - Number(active.good_quantity || 0) - Number(active.outside_quantity || 0)))}
+                        quantity={active.finish_quantity || selected.quantity}
+                        remaining={String(Math.max(0, Number(active.finish_quantity || selected.quantity) - Number(active.good_quantity || 0) - Number(active.outside_quantity || 0)))}
                         busy={held || busy}
                         inputs={selected.inputs.map((input) => ({
                           input_id: input.id,
