@@ -18,6 +18,7 @@ type ActiveJob = {
   good_quantity: string
   scrap_quantity: string
   remaining: string
+  finish_quantity?: string
   job_status: string
   problem_reason: string | null
   problem_note: string | null
@@ -108,7 +109,7 @@ export function DepartmentNowPage({ operationId }: { operationId?: string }) {
           <StageDesk
             jobId={job.job_id}
             jobStatus={job.job_status}
-            quantity={job.quantity}
+            quantity={job.finish_quantity || job.quantity}
             remaining={job.remaining}
             bundleSize={job.bundle_size}
             busy={busy}

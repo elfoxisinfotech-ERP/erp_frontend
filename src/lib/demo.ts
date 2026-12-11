@@ -53,8 +53,8 @@ const ROUTES: { prefix: string; key: keyof DemoStore; kind: "page" | "list" }[] 
   { prefix: "/api/roles", key: "roles", kind: "page" },
 ]
 
-export const DEMO_EMAIL = "demo@demo.com"
-export const DEMO_PASSWORD = "demo"
+const DEMO_EMAIL = "demo@demo.com"
+const DEMO_PASSWORD = "demo"
 
 export function demoUser(): UserProfile {
   return {
@@ -78,7 +78,7 @@ export function enterDemo(): UserProfile {
   return demoUser()
 }
 
-export function exitDemo(): void {
+function exitDemo(): void {
   sessionStorage.removeItem(FLAG)
   sessionStorage.removeItem(STORE)
 }
@@ -114,7 +114,7 @@ export function demoAnswer(path: string, options: RequestInit = {}): unknown {
     return { count: store.notices.filter((row) => !row.read_at).length }
   }
   if (pathname === "/api/reports/inventory/holds") return demoHolds(url)
-  if (pathname.startsWith("/api/reports/")) return report(pathname)
+  if (pathname.startsWith("/api/reports/")) return report(pathname, url)
   if (pathname.startsWith("/api/trading/summary")) return tradingSummary()
   if (pathname === "/api/trading/items") return tradingItems()
   if (pathname.startsWith("/api/floor/summary")) return floorSummary(url)
@@ -301,6 +301,32 @@ function dashboard() {
     machines_down: [],
     my_jobs: 1,
     incoming_shipments: 1,
+    daily_work: {
+      jobs_in_progress: 2,
+      good_quantity: "8",
+      scrap_quantity: "1",
+      staff_count: 2,
+      products: ["Angle DEMO", "Bracket DEMO"],
+      staff: ["Asha DEMO", "Ravi DEMO"],
+    },
+    purchase_tile: { suppliers: 2, places: ["Maharashtra", "Gujarat"], spend: "14000" },
+    sales_tile: { customers: 2, places: ["Maharashtra"], profit: "4200", bundles: 6 },
+    ready_stock: [
+      { name: "Angle DEMO", on_hand: "40", price: "180", profit_each: "70" },
+      { name: "Bracket DEMO", on_hand: "2", price: "90", profit_each: "25" },
+      { name: "Plate DEMO", on_hand: "16", price: "60", profit_each: "12" },
+      { name: "Rod DEMO", on_hand: "0", price: "40", profit_each: "4" },
+    ],
+    approval_names: ["Bracket DEMO"],
+    incoming: [
+      { supplier: "Harbour Metals DEMO", status: "in_delivery", amount: "8000", load: "12", created_at: "2026-12-10T04:00:00Z" },
+      { supplier: "North Coil DEMO", status: "initiated", amount: "6000", load: "4", created_at: "2026-12-09T04:00:00Z" },
+    ],
+    unpaid_split: {
+      gst: { count: 1, amount: "1180", names: ["Harbour Stores DEMO"] },
+      non_gst: { count: 1, amount: "400", names: ["Yard DEMO"] },
+    },
+    sales_split: { gst: "18000", non_gst: "6000" },
   }
 }
 
@@ -315,7 +341,7 @@ function demoHolds(url: URL) {
   return []
 }
 
-function report(pathname: string) {
+function report(pathname: string, url?: URL) {
   const store = load()
   if (pathname.endsWith("/sales")) {
     return { total_orders: store.sales.length, pending_orders: 1, total_sales: "24000", gst_sales: "18000", non_gst_sales: "6000" }
@@ -331,8 +357,50 @@ function report(pathname: string) {
       ],
       movements: [
         { created_at: new Date().toISOString(), quantity: "4", reason: "DEMO receipt", note: "Scribble count" },
-        { created_at: new Date().toISOString(), quantity: "1", reason: "DEMO issue", note: "Sample floor" },
-      ],
+        { created_at: new Date().toISOString(), quantity: "-1", reason: "DEMO issue", note: "Sample floor" },
+      ].filter((row) => {
+        const from = url?.searchParams.get("date_from")
+        const to = url?.searchParams.get("date_to")
+        if (!from || !to) return true
+        const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(row.created_at))
+        return day >= from && day <= to
+      }),
+    }
+  }
+  if (pathname.endsWith("/planner")) {
+    return {
+      orders: store.sales.slice(0, 4).map((row) => ({
+        id: row.id,
+        label: "Angle DEMO",
+        customer_name: "Harbour Stores DEMO",
+        place: "Maharashtra",
+        created_at: new Date().toISOString(),
+      })),
+      gst_sales: "18000",
+      non_gst_sales: "6000",
+      jobs: store.jobs.slice(0, 4).map((row) => ({
+        id: row.id,
+        product_name: "Bracket DEMO",
+        department: "Cutting",
+        status: "in_progress",
+        due_at: new Date().toISOString(),
+      })),
+      raw_count: store.materials.length,
+      product_count: store.products.length,
+      departments: store.operations.map((op) => ({
+        name: op.name,
+        percent: op.default_scrap_percent ?? "5",
+        good: "8",
+        scrap: "1",
+        allowance: "0.4",
+        good_after: "8",
+        people: store.workers
+          .filter((worker) => worker.operation_id === op.id)
+          .map((worker) => ({ name: worker.name, good: "8", scrap: "1" })),
+      })),
+      late_jobs: [],
+      unpaid_count: 1,
+      unpaid_total: "1180",
     }
   }
   if (pathname.endsWith("/shop")) {
@@ -411,6 +479,7 @@ function departments() {
   return store.operations.map((op) => ({
     operation_id: op.id,
     name: op.name,
+    default_scrap_percent: op.default_scrap_percent ?? "5",
     workers: store.workers.filter((worker) => worker.operation_id === op.id),
     machines: store.machines.filter((machine) => machine.operation_id === op.id),
     active: [],
