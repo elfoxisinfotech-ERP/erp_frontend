@@ -145,8 +145,10 @@ export function FloorEntryDialog({
           key={person.id}
           type="button"
           className={cn(
-            "rounded-full border px-2.5 py-1 text-xs font-semibold",
-            on ? "border-gray-900 bg-gray-900 text-white" : "border-gray-200 bg-white text-gray-700",
+            "min-h-9 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
+            on
+              ? "border-[var(--scheme)] bg-[var(--scheme-soft)] text-[var(--scheme)]"
+              : "border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
           )}
           onClick={() => toggle(person.id)}
         >
@@ -159,10 +161,10 @@ export function FloorEntryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto border-gray-200 bg-white sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <FormBusy show={busy} />
         <DialogHeader>
-          <DialogTitle className="text-lg font-bold text-gray-900 flex items-center gap-2">
+          <DialogTitle className="flex items-center gap-2 text-lg font-medium text-[var(--ink)]">
             {initial ? "Edit log line" : "Log today's work"}
             {optionsLoading ? <Loader2 className="size-4 animate-spin text-[var(--scheme)]" /> : null}
           </DialogTitle>
@@ -174,7 +176,7 @@ export function FloorEntryDialog({
             </Field>
             <Field label="Department" required>
               <select
-                className="h-10 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm"
+                className="h-10 w-full rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-3 text-sm text-[var(--ink)]"
                 value={form.operation_id}
                 onChange={(event) => setForm({ ...form, operation_id: event.target.value })}
                 required
@@ -186,19 +188,19 @@ export function FloorEntryDialog({
             </Field>
           </div>
           <div className="grid gap-1.5">
-            <p className="text-xs font-semibold text-gray-800">People · up to 3</p>
+            <p className="text-xs font-medium text-[var(--ink-muted)]">People · up to 3</p>
             {optionsLoading && people.length === 0 ? (
               <div className="flex flex-wrap gap-1.5">
-                <Skeleton className="h-7 w-20 rounded-full" />
-                <Skeleton className="h-7 w-24 rounded-full" />
-                <Skeleton className="h-7 w-16 rounded-full" />
+                <Skeleton className="h-9 w-24 rounded-md" />
+                <Skeleton className="h-9 w-28 rounded-md" />
+                <Skeleton className="h-9 w-20 rounded-md" />
               </div>
             ) : (
               <>
                 <div className="flex flex-wrap gap-1.5">{chips(here)}</div>
                 {elsewhere.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    <span className="w-full text-[10px] font-bold uppercase tracking-wider text-gray-400">Other departments</span>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <span className="w-full text-[10px] font-medium uppercase tracking-[0.4px] text-[var(--ink-soft)]">Other departments</span>
                     {chips(elsewhere)}
                   </div>
                 ) : null}
@@ -262,13 +264,13 @@ export function FloorEntryDialog({
           <Field label="Note">
             <Input value={form.notes} placeholder="Optional" onChange={(event) => setForm({ ...form, notes: event.target.value })} />
           </Field>
-          {error ? <p className="text-xs text-rose-700">{error}</p> : null}
-          <DialogFooter className="gap-2">
+          {error ? <p className="text-xs text-[var(--money-down)]">{error}</p> : null}
+          <DialogFooter className="gap-3">
             {initial && !initial.from_job ? (
-              <Button type="button" variant="destructive" disabled={busy} onClick={() => void remove()}>Delete</Button>
+              <Button type="button" variant="destructive" className="mr-auto h-10" disabled={busy} onClick={() => void remove()}>Delete</Button>
             ) : null}
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button type="submit" disabled={busy || form.worker_ids.length === 0} className="bg-green-600 text-white hover:bg-green-700">Save line</Button>
+            <Button type="button" variant="outline" className="h-10" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" disabled={busy || form.worker_ids.length === 0} className="h-10">Save line</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -279,7 +281,7 @@ export function FloorEntryDialog({
 function UnitSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const known = UNITS.includes(value)
   return (
-    <select className="h-10 w-full rounded-xl border border-gray-200 bg-white px-2 text-sm" value={known ? value : "other"} onChange={(event) => onChange(event.target.value === "other" ? "" : event.target.value)}>
+    <select className="h-10 w-full rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-2.5 text-sm text-[var(--ink)]" value={known ? value : "other"} onChange={(event) => onChange(event.target.value === "other" ? "" : event.target.value)}>
       {UNITS.map((unit) => (
         <option key={unit} value={unit}>{unit}</option>
       ))}

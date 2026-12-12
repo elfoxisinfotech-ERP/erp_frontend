@@ -100,7 +100,7 @@ function DialogFooter({ className, showCloseButton = false, children, ...props }
   return (
     <div
       data-slot="dialog-footer"
-      className={cn("flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-3 border-t border-gray-100", className)}
+      className={cn("flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-4 border-t border-[var(--line)]", className)}
       {...props}
     >
       {children}
@@ -117,7 +117,7 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Dialog
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-base font-bold text-gray-900 tracking-tight leading-snug", className)}
+      className={cn("text-base font-medium text-[var(--ink)] tracking-tight leading-snug", className)}
       {...props}
     />
   )
@@ -127,7 +127,7 @@ function DialogDescription({ className, ...props }: React.ComponentProps<typeof 
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn("text-sm text-gray-500", className)}
+      className={cn("text-sm text-[var(--ink-soft)]", className)}
       {...props}
     />
   )

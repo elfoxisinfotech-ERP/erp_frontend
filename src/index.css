@@ -273,6 +273,32 @@ html.dark {
   to   { opacity: 1; transform: scale(1); }
 }
 
+@keyframes maskReveal {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0% 0);
+    transform: translateY(0);
+  }
+}
+@keyframes unlockFlash {
+  0%   { border-color: color-mix(in srgb, var(--scheme) 70%, var(--line-strong)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--scheme) 24%, transparent); }
+  100% { border-color: var(--line); box-shadow: none; }
+}
+@keyframes confirmRing {
+  0%   { opacity: 0.72; transform: scale(0.96); }
+  65%  { opacity: 0.25; transform: scale(1.03); }
+  100% { opacity: 0; transform: scale(1.05); }
+}
+@keyframes iconBlurIn {
+  from { opacity: 0; transform: scale(0.82); filter: blur(2px); }
+  to   { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+
 .animate-rise {
   animation: slideUp 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -285,8 +311,43 @@ html.dark {
 .animate-scale-in {
   animation: scaleIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+.mask-reveal {
+  animation: maskReveal 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.unlock-flash {
+  animation: unlockFlash 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.icon-blur-in {
+  animation: iconBlurIn 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
 .sync-live {
   animation: sync-glow 2.4s ease-in-out infinite;
+}
+
+.accordion-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.accordion-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.accordion-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.confirm-pulse {
+  position: relative;
+}
+.confirm-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 1px solid var(--scheme);
+  pointer-events: none;
+  animation: confirmRing 360ms ease-out forwards;
 }
 
 .stagger-1 { animation-delay: 0.04s; }
@@ -297,7 +358,7 @@ html.dark {
 
 /* CSS-driven staggered entrance for grids & lists */
 .stagger-grid > * {
-  animation: slideUp 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: slideUp 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .stagger-grid > *:nth-child(1)  { animation-delay: 30ms; }
 .stagger-grid > *:nth-child(2)  { animation-delay: 65ms; }
@@ -308,18 +369,49 @@ html.dark {
 .stagger-grid > *:nth-child(7)  { animation-delay: 240ms; }
 .stagger-grid > *:nth-child(8)  { animation-delay: 275ms; }
 
-/* Interactive card lift & luminous border highlight (zero drop shadows in dark mode) */
+/* Uniform block border & luminous edge highlight */
+.bento-block {
+  position: relative;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background-color: var(--surface);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 4%, transparent);
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms ease,
+    background-color 200ms ease,
+    box-shadow 200ms ease;
+}
+.bento-block-link:hover,
+.bento-block-link:focus-within {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--scheme) 46%, var(--line-strong));
+  background-color: color-mix(in srgb, var(--surface-2) 68%, var(--surface));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--scheme) 22%, transparent),
+    0 0 20px -8px color-mix(in srgb, var(--scheme) 36%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--scheme) 22%, transparent);
+}
+.bento-block-static:hover {
+  border-color: var(--line-strong);
+}
+
+/* Interactive card lift & luminous border highlight */
 .interactive-card {
   position: relative;
   transition:
-    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 220ms ease,
-    background-color 220ms ease;
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms ease,
+    background-color 200ms ease,
+    box-shadow 200ms ease;
 }
 .interactive-card:hover {
-  transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--scheme) 42%, var(--line-strong)) !important;
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--scheme) 44%, var(--line-strong)) !important;
   background-color: color-mix(in srgb, var(--surface-2) 65%, var(--surface)) !important;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--scheme) 20%, transparent),
+    0 0 18px -8px color-mix(in srgb, var(--scheme) 32%, transparent);
 }
 
 /* Tactile button & link motion */
@@ -363,31 +455,44 @@ button:not(:disabled):active,
     filter: blur(10px);
   }
 }
-.dash-tiles {
+.bento-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
-@media (min-width: 720px) {
-  .dash-tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-areas:
-      "daily daily ready"
-      "buy sell ready"
-      "low pending ship"
-      "low orders ship"
-      "unpaid unpaid unpaid"
-      "billed billed billed";
+.bento-1x1,
+.bento-1x2 {
+  min-height: 172px;
+}
+.bento-2x1 {
+  min-height: 280px;
+}
+@media (min-width: 640px) {
+  .bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 172px;
   }
-  .dash-daily { grid-area: daily; }
-  .dash-ready { grid-area: ready; height: auto; }
-  .dash-low { grid-area: low; height: auto; }
-  .dash-buy { grid-area: buy; }
-  .dash-sell { grid-area: sell; }
-  .dash-pending { grid-area: pending; }
-  .dash-orders { grid-area: orders; }
-  .dash-ship { grid-area: ship; height: auto; }
-  .dash-unpaid { grid-area: unpaid; }
-  .dash-billed { grid-area: billed; }
+  .bento-1x1 {
+    grid-column: span 1;
+    grid-row: span 1;
+    height: 100%;
+  }
+  .bento-1x2 {
+    grid-column: span 2;
+    grid-row: span 1;
+    height: 100%;
+  }
+  .bento-2x1 {
+    grid-column: span 1;
+    grid-row: span 2;
+    height: 100%;
+    min-height: 360px;
+  }
+}
+@media (min-width: 960px) {
+  .bento-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .mark-in {
   animation: markIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -416,13 +521,25 @@ tbody tr {
   .animate-slide-in,
   .animate-fade-in,
   .animate-scale-in,
+  .mask-reveal,
+  .unlock-flash,
+  .icon-blur-in,
   .page-live,
   .mark-in,
   .nav-item[aria-current="page"]::before,
   .stagger-grid > * {
     animation: none !important;
   }
-  .interactive-card:hover {
+  .confirm-pulse::after {
+    animation: none !important;
+    display: none;
+  }
+  .accordion-grid {
+    transition: none !important;
+  }
+  .interactive-card:hover,
+  .bento-block-link:hover,
+  .bento-block-link:focus-within {
     transform: none !important;
   }
   .app-shell-stage,
@@ -528,8 +645,8 @@ html .app-header::before {
   background: linear-gradient(to bottom, var(--chrome), transparent) !important;
 }
 
-/* Dark mode strictly eliminates drop shadows in favor of elevation lightness + crisp 1px borders */
-html.dark [class*="shadow-"]:not(:focus-visible) {
+/* Dark mode strips stray Tailwind utility drop shadows; focus rings and bento border glows remain */
+html.dark [class*="shadow-"]:not(:focus-visible):not(.bento-block):not(.interactive-card) {
   box-shadow: none !important;
 }
 

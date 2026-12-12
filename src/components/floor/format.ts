@@ -46,16 +46,85 @@ export type FloorSummary = {
   departments: DepartmentSummary[]
 }
 
+const UNIT_SHORTCUTS: Record<string, string> = {
+  kilogram: "kg",
+  kilograms: "kg",
+  kg: "kg",
+  kgs: "kg",
+  gram: "g",
+  grams: "g",
+  gm: "g",
+  gms: "g",
+  piece: "pcs",
+  pieces: "pcs",
+  pc: "pcs",
+  pcs: "pcs",
+  unit: "units",
+  units: "units",
+  liter: "L",
+  liters: "L",
+  litre: "L",
+  litres: "L",
+  l: "L",
+  milliliter: "mL",
+  milliliters: "mL",
+  millilitre: "mL",
+  millilitres: "mL",
+  ml: "mL",
+  meter: "m",
+  meters: "m",
+  metre: "m",
+  metres: "m",
+  m: "m",
+  ton: "t",
+  tons: "t",
+  tonne: "t",
+  tonnes: "t",
+}
+
+export function shortUnit(unit: string | null | undefined): string {
+  const raw = (unit ?? "").trim()
+  if (!raw) return ""
+  return UNIT_SHORTCUTS[raw.toLowerCase()] ?? raw
+}
+
+export function pluralCount(count: number, singular: string, plural = `${singular}s`): string {
+  return `${count.toLocaleString("en-IN")} ${count === 1 ? singular : plural}`
+}
+
 export function amount(value: string | number | null | undefined): string {
   if (value == null || value === "") return "0"
   const number = Number(value)
   if (!Number.isFinite(number)) return String(value)
-  return String(number)
+  return number.toLocaleString("en-IN", { maximumFractionDigits: 2 })
 }
 
 export function totals(rows: UnitTotal[] | undefined): string {
   if (!rows?.length) return "—"
-  return rows.map((row) => `${amount(row.quantity)} ${row.unit}`).join(" · ")
+  return rows.map((row) => `${amount(row.quantity)} ${shortUnit(row.unit)}`.trim()).join(" · ")
+}
+
+export function aggregateUnitTotals(groups: (UnitTotal[] | undefined)[]): UnitTotal[] {
+  const byUnit = new Map<string, { unit: string; total: number }>()
+  for (const list of groups) {
+    if (!list) continue
+    for (const row of list) {
+      const qty = Number(row.quantity)
+      if (!Number.isFinite(qty) || qty === 0) continue
+      const label = shortUnit(row.unit) || row.unit
+      const key = label.toLowerCase()
+      const current = byUnit.get(key)
+      if (current) {
+        current.total += qty
+      } else {
+        byUnit.set(key, { unit: label, total: qty })
+      }
+    }
+  }
+  return [...byUnit.values()].map((entry) => ({
+    unit: entry.unit,
+    quantity: String(Math.round(entry.total * 100) / 100),
+  }))
 }
 
 export function scrapLabel(scrap: UnitTotal[] | undefined, rates: ScrapRate[] | undefined): string {
@@ -64,7 +133,7 @@ export function scrapLabel(scrap: UnitTotal[] | undefined, rates: ScrapRate[] | 
     .map((row) => {
       const rate = rates?.find((item) => item.unit === row.unit && item.percent != null)
       const pct = rate ? ` (${amount(rate.percent)}%)` : ""
-      return `${amount(row.quantity)} ${row.unit}${pct}`
+      return `${amount(row.quantity)} ${shortUnit(row.unit)}${pct}`.trim()
     })
     .join(" · ")
 }

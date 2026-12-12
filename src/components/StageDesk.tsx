@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react"
+import { ChevronDown, Lock, Unlock } from "lucide-react"
 
 import { WorkerPicker, type WorkerChoice } from "@/components/WorkerPicker"
-import { Button } from "@/components/ui/button"
+import { AccordionReveal, BlurIconSwap, ConfirmButton } from "@/components/ui/motion"
+import { useConfirmPulse } from "@/lib/confirm-pulse"
 import { Input } from "@/components/ui/input"
 import { api } from "@/lib/api"
+import { cn } from "@/lib/utils"
 
 const PROBLEM_REASONS = [
   "machine down",
@@ -60,9 +63,10 @@ type DeskStage = {
 }
 
 type SheetDraft = { used: string; remnant: string; size: string }
+type PulseTarget = "start" | "complete" | "scrap" | "problem" | "clear" | "send" | "return"
 
 const selectClass =
-  "h-10 w-full rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-3 text-sm text-[var(--ink)] outline-none focus:border-[var(--scheme)]"
+  "h-10 w-full rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-3 text-sm text-[var(--ink)] outline-none focus:border-[var(--scheme)]"
 
 export function StageDesk({
   jobId,
@@ -88,8 +92,9 @@ export function StageDesk({
   post: (path: string, body?: unknown) => Promise<boolean | void>
 }) {
   const [choice, setChoice] = useState<WorkerChoice | null>(null)
-  const [good, setGood] = useState(remaining)
+  const [editedGood, setEditedGood] = useState<{ forRemaining: string; value: string } | null>(null)
   const [vendors, setVendors] = useState<{ id: string; name: string }[]>([])
+  const [vendorsStageId, setVendorsStageId] = useState<string | null>(null)
   const [vendorId, setVendorId] = useState("")
   const [sendQty, setSendQty] = useState("")
   const [sentOn, setSentOn] = useState(() =>
@@ -106,22 +111,24 @@ export function StageDesk({
   const [problemNote, setProblemNote] = useState("")
   const [machineId, setMachineId] = useState("")
   const [sheetDraft, setSheetDraft] = useState<Record<string, SheetDraft>>({})
-  const [loadedMachines, setLoadedMachines] = useState<DeskMachine[] | null>(machines ?? null)
-  const [vendorsLoading, setVendorsLoading] = useState(false)
-  const [machinesLoading, setMachinesLoading] = useState(false)
+  const [loadedMachinesForOp, setLoadedMachinesForOp] = useState<{ opId: string; rows: DeskMachine[] } | null>(null)
+  const [exceptionsOpen, setExceptionsOpen] = useState(Boolean(stage.problem_reason || Number(stage.scrap_quantity || 0) > 0))
+  const [vendorOpen, setVendorOpen] = useState(Boolean((stage.sends ?? []).some((row) => Number(row.still_out) > 0)))
+  const [lastPulse, setLastPulse] = useState<PulseTarget | null>(null)
+  const confirmPulse = useConfirmPulse(1300)
+
+  const good = editedGood?.forRemaining === remaining ? editedGood.value : remaining
+  const exceptionsShown = exceptionsOpen || Boolean(stage.problem_reason)
+  const vendorsLoading = Boolean(stage.allows_send_out) && vendorsStageId !== stage.id
+  const machinesLoading = !machines && loadedMachinesForOp?.opId !== stage.operation_id
   const name = (stage.operation_name || "").toLowerCase()
-  const roster = machines ?? loadedMachines ?? []
+  const roster = machines ?? (loadedMachinesForOp?.opId === stage.operation_id ? loadedMachinesForOp.rows : [])
   const sheets = inputs.filter((row) => row.kind === "sheet" && row.input_id)
   const openSends = (stage.sends ?? []).filter((row) => Number(row.still_out) > 0)
 
   useEffect(() => {
-    setGood(remaining)
-  }, [remaining])
-
-  useEffect(() => {
     if (!stage.allows_send_out) return
     let alive = true
-    setVendorsLoading(true)
     api<{ id: string; name: string }[]>("/api/production-jobs/vendors")
       .then((rows) => {
         if (alive) setVendors(rows)
@@ -130,29 +137,22 @@ export function StageDesk({
         if (alive) setVendors([])
       })
       .finally(() => {
-        if (alive) setVendorsLoading(false)
+        if (alive) setVendorsStageId(stage.id)
       })
     return () => {
       alive = false
     }
-  }, [stage.allows_send_out])
+  }, [stage.allows_send_out, stage.id])
 
   useEffect(() => {
-    if (machines) {
-      setLoadedMachines(machines)
-      return
-    }
+    if (machines) return
     let cancel = false
-    setMachinesLoading(true)
     api<DeskMachine[]>(`/api/machines?operation_id=${stage.operation_id}`)
       .then((rows) => {
-        if (!cancel) setLoadedMachines(rows)
+        if (!cancel) setLoadedMachinesForOp({ opId: stage.operation_id, rows })
       })
       .catch(() => {
-        if (!cancel) setLoadedMachines([])
-      })
-      .finally(() => {
-        if (!cancel) setMachinesLoading(false)
+        if (!cancel) setLoadedMachinesForOp({ opId: stage.operation_id, rows: [] })
       })
     return () => {
       cancel = true
@@ -165,9 +165,11 @@ export function StageDesk({
   const goodSoFar = Math.max(0, Number(stage.good_quantity || 0))
   const pct = totalQty > 0 ? Math.min(100, Math.round((goodSoFar / totalQty) * 100)) : 0
 
-  async function send(path: string, body?: unknown) {
+  async function send(target: PulseTarget, path: string, body?: unknown) {
     const ok = await post(`/api/production-jobs/${jobId}${path}`, body)
     if (ok !== false) {
+      setLastPulse(target)
+      confirmPulse.trigger()
       setScrapQty("")
       setProblemNote("")
     }
@@ -176,20 +178,20 @@ export function StageDesk({
   return (
     <div className="space-y-4">
       {/* Stage progress summary */}
-      <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3.5">
+      <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--ink-muted)]">
           <div className="flex flex-wrap items-center gap-4">
             <span>
               Good so far{" "}
-              <strong className="font-semibold tabular-nums text-[var(--ink)]">{stage.good_quantity || "0"}</strong> of {quantity}
+              <strong className="font-medium tabular-nums text-[var(--ink)]">{stage.good_quantity || "0"}</strong> of {quantity}
             </span>
             <span>
               Scrap{" "}
-              <strong className="font-semibold tabular-nums text-[var(--ink)]">{stage.scrap_quantity || "0"}</strong>
+              <strong className="font-medium tabular-nums text-[var(--ink)]">{stage.scrap_quantity || "0"}</strong>
             </span>
             <span>
               Remaining{" "}
-              <strong className="font-semibold tabular-nums text-[var(--scheme)]">{remaining}</strong>
+              <strong className="font-medium tabular-nums text-[var(--scheme)]">{remaining}</strong>
             </span>
             {name === "packaging" && bundleSize ? <span>Bundle {bundleSize}</span> : null}
           </div>
@@ -204,282 +206,352 @@ export function StageDesk({
       </div>
 
       {stage.problem_reason ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-[var(--ink)]">
           <p>
-            Problem: <strong>{stage.problem_reason}</strong>
+            <span className="tone tone-amber mr-2 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium">Problem</span>
+            <strong>{stage.problem_reason}</strong>
             {stage.problem_machine_name ? ` — ${stage.problem_machine_name}` : ""}
             {stage.problem_note ? ` — ${stage.problem_note}` : ""}
           </p>
-          <Button
+          <ConfirmButton
             type="button"
             variant="outline"
-            size="sm"
+            className="h-10"
+            confirmed={confirmPulse.confirmed && lastPulse === "clear"}
+            confirmedLabel="Cleared"
             disabled={busy || !open}
-            onClick={() => void send(`/stages/${stage.id}/problem/clear`)}
+            onClick={() => void send("clear", `/stages/${stage.id}/problem/clear`)}
           >
             Clear problem
-          </Button>
+          </ConfirmButton>
         </div>
       ) : null}
 
-      {/* Step 1: Assign Worker */}
+      {/* Step 1: Assign Worker + Start Gate */}
       <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)]/60 p-4 space-y-3">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-soft)]">
-          1. Worker Assignment
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] font-medium uppercase tracking-[0.4px] text-[var(--ink-soft)]">
+            1. Worker Assignment
+          </p>
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-soft)]">
+            <BlurIconSwap swapKey={open ? "unlocked" : "locked"}>
+              {open ? <Unlock className="size-3.5 text-[var(--scheme)]" /> : <Lock className="size-3.5" />}
+            </BlurIconSwap>
+            {open ? "Material held · output unlocked" : "Start stage to unlock output"}
+          </span>
+        </div>
         <WorkerPicker operationId={stage.operation_id} value={choice} onChange={(next) => setChoice(next)} />
-        {pending ? (
-          <p className="text-xs text-[var(--ink-soft)]">Click Start to hold material and unlock stage output controls.</p>
-        ) : null}
-      </div>
-
-      {/* Step 2: Start or Complete Stage */}
-      <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)]/60 p-4 space-y-3">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-soft)]">
-          2. Start & Record Output
-        </p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
-            Good quantity produced
-            <Input type="number" min="0" step="any" value={good} onChange={(event) => setGood(event.target.value)} />
-          </label>
-          {name === "polishing" ? (
-            <label className="grid gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
-              Polish type
-              <select className={selectClass} value={polish} onChange={(event) => setPolish(event.target.value)}>
-                <option value="">Select dry or wet</option>
-                <option value="dry">Dry polish</option>
-                <option value="wet">Wet polish</option>
-              </select>
-            </label>
-          ) : null}
-          {name === "shaping" ? (
-            <label className="grid gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
-              First piece inspection
-              <select
-                className={selectClass}
-                value={firstPiece === null ? "" : firstPiece ? "yes" : "no"}
-                onChange={(event) => setFirstPiece(event.target.value === "" ? null : event.target.value === "yes")}
-              >
-                <option value="">First piece ok?</option>
-                <option value="yes">Yes</option>
-                <option value="no">No</option>
-              </select>
-            </label>
-          ) : null}
-        </div>
-
-        {name === "cutting" && sheets.length > 0 ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {sheets.map((row) => {
-              const draft = sheetDraft[row.input_id || ""] ?? { used: "", remnant: "", size: "" }
-              return (
-                <div key={row.input_id} className="grid gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3">
-                  <p className="text-xs font-semibold text-[var(--ink)]">
-                    {row.item_name}
-                    {Number(row.taken_quantity || 0) > 0 ? ` · taken ${row.taken_quantity}` : ""}
-                  </p>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="any"
-                    placeholder="Sheets used"
-                    value={draft.used}
-                    onChange={(event) =>
-                      setSheetDraft({ ...sheetDraft, [row.input_id || ""]: { ...draft, used: event.target.value } })
-                    }
-                  />
-                  <Input
-                    type="number"
-                    min="0"
-                    step="any"
-                    placeholder="Remnant returned"
-                    value={draft.remnant}
-                    onChange={(event) =>
-                      setSheetDraft({ ...sheetDraft, [row.input_id || ""]: { ...draft, remnant: event.target.value } })
-                    }
-                  />
-                  <Input
-                    placeholder="Remnant size"
-                    value={draft.size}
-                    onChange={(event) =>
-                      setSheetDraft({ ...sheetDraft, [row.input_id || ""]: { ...draft, size: event.target.value } })
-                    }
-                  />
-                </div>
-              )
-            })}
-          </div>
-        ) : null}
-
-        <div className="grid gap-2.5 sm:grid-cols-2 pt-1">
-          <Button
+        <div className="pt-1">
+          <ConfirmButton
             type="button"
-            variant="outline"
+            variant={open ? "outline" : "default"}
+            confirmed={confirmPulse.confirmed && lastPulse === "start"}
+            confirmedLabel="Started"
             disabled={busy || !choice || (!pending && !open)}
-            className="h-10"
-            onClick={() => void send(`/stages/${stage.id}/start`, choice)}
+            className="h-11 w-full sm:w-auto sm:min-w-44"
+            onClick={() => void send("start", `/stages/${stage.id}/start`, choice)}
           >
-            Start Stage
-          </Button>
-          <Button
-            type="button"
-            disabled={busy || !open || !choice || !good || (name === "polishing" && !polish) || (name === "shaping" && firstPiece === null)}
-            className="h-10"
-            onClick={() =>
-              void send(`/stages/${stage.id}/complete`, {
-                ...choice,
-                quantity: good,
-                polish_type: name === "polishing" ? polish : null,
-                first_piece_ok: name === "shaping" ? firstPiece : null,
-                sheets:
-                  name === "cutting"
-                    ? sheets
-                        .map((row) => {
-                          const draft = sheetDraft[row.input_id || ""] ?? { used: "", remnant: "", size: "" }
-                          return {
-                            input_id: row.input_id,
-                            sheets_used: draft.used || "0",
-                            remnant_quantity: draft.remnant || "0",
-                            remnant_size: draft.size.trim() || null,
-                          }
-                        })
-                        .filter((line) => Number(line.sheets_used) > 0 || Number(line.remnant_quantity) > 0)
-                    : [],
-              })
-            }
-          >
-            Complete Output
-          </Button>
+            {open ? "Assign Worker & Restart" : "Start Stage & Hold Stock"}
+          </ConfirmButton>
         </div>
       </div>
 
-      {/* Step 3: Scrap & Problem Logs */}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)]/60 p-4 space-y-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-soft)]">
-            Log Scrap
-          </p>
-          <Input type="number" min="0" step="any" placeholder="Scrap quantity" value={scrapQty} onChange={(event) => setScrapQty(event.target.value)} />
-          <select className={selectClass} value={scrapReason} onChange={(event) => setScrapReason(event.target.value)}>
-            {SCRAP_REASONS.map((reason) => (
-              <option key={reason} value={reason}>{reason}</option>
-            ))}
-          </select>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || !open || !choice || !scrapQty}
-            className="h-9 w-full"
-            onClick={() => void send(`/stages/${stage.id}/scrap`, { ...choice, quantity: scrapQty, reason: scrapReason })}
-          >
-            Record Scrap
-          </Button>
-        </div>
-
-        <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)]/60 p-4 space-y-2.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-soft)]">
-            Report Problem
-          </p>
-          <select className={selectClass} value={problem} onChange={(event) => setProblem(event.target.value)}>
-            {PROBLEM_REASONS.map((reason) => (
-              <option key={reason} value={reason}>{reason}</option>
-            ))}
-          </select>
-          {problem === "machine down" && (machinesLoading || roster.length > 0) ? (
-            <select className={selectClass} disabled={machinesLoading} value={machineId} onChange={(event) => setMachineId(event.target.value)}>
-              <option value="">{machinesLoading ? "Loading machines…" : "Choose a machine"}</option>
-              {roster.map((machine) => (
-                <option key={machine.id} value={machine.id}>
-                  {machine.name}{machine.status === "down" ? " (down)" : ""}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          <Input placeholder="Optional note" value={problemNote} onChange={(event) => setProblemNote(event.target.value)} />
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || !open || (problem === "machine down" && roster.length > 0 && !machineId)}
-            className="h-9 w-full"
-            onClick={() =>
-              void send(`/stages/${stage.id}/problem`, {
-                reason: problem,
-                note: problemNote || null,
-                machine_id: problem === "machine down" && machineId ? machineId : null,
-              })
-            }
-          >
-            Log Problem
-          </Button>
-        </div>
-      </div>
-
-      {/* Step 4: Outsourcing / Send Out */}
-      {stage.allows_send_out ? (
-        <div className="grid gap-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
-              Outside Vendor Processing
-            </p>
-            {stage.standard_scrap_percent != null && stage.standard_scrap_percent !== "" ? (
-              <p className="text-xs text-amber-800">Usual scrap ~{stage.standard_scrap_percent}%</p>
-            ) : null}
-          </div>
-          <div className="grid gap-2.5 sm:grid-cols-4">
-            <select className={selectClass} disabled={vendorsLoading} value={vendorId} onChange={(event) => setVendorId(event.target.value)}>
-              <option value="">{vendorsLoading ? "Loading vendors…" : "Vendor"}</option>
-              {vendors.map((vendor) => (
-                <option key={vendor.id} value={vendor.id}>{vendor.name}</option>
-              ))}
-            </select>
-            <Input type="number" min="0" step="any" placeholder="Qty leaving" value={sendQty} onChange={(event) => setSendQty(event.target.value)} />
-            <Input type="date" value={sentOn} onChange={(event) => setSentOn(event.target.value)} />
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || !open || !vendorId || !(Number(sendQty) > 0)}
-              className="h-10"
-              onClick={() =>
-                void send(`/stages/${stage.id}/send`, {
-                  supplier_id: vendorId,
-                  quantity: sendQty,
-                  sent_on: sentOn || null,
-                })
-              }
-            >
-              Send out
-            </Button>
-          </div>
-          <div className="grid gap-2.5 sm:grid-cols-4">
-            <select className={selectClass} value={sendId} onChange={(event) => setSendId(event.target.value)}>
-              <option value="">{openSends.length ? "Which send returned?" : "Nothing outside"}</option>
-              {openSends.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.still_out} at {row.supplier_name} · {row.sent_on}
-                </option>
-              ))}
-            </select>
-            <Input type="number" min="0" step="any" placeholder="Good back" value={backGood} onChange={(event) => setBackGood(event.target.value)} />
-            <Input type="number" min="0" step="any" placeholder="Rejected" value={backRejected} onChange={(event) => setBackRejected(event.target.value)} />
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || !open || !sendId || !(Number(backGood) > 0 || Number(backRejected) > 0)}
-              className="h-10"
-              onClick={() =>
-                void send(`/stages/${stage.id}/return`, {
-                  send_id: sendId,
-                  good_quantity: backGood || "0",
-                  rejected_quantity: backRejected || "0",
-                })
-              }
-            >
-              Came back
-            </Button>
-          </div>
+      {/* Step 2: Operational Unlock Output Area */}
+      {pending ? (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--line-strong)] bg-[var(--surface-2)]/30 px-4 py-3 text-xs text-[var(--ink-soft)]">
+          <span>Select a worker and click <strong className="text-[var(--ink)]">Start Stage & Hold Stock</strong> to unlock output, scrap, and problem logging.</span>
+          <Lock className="size-4 shrink-0 text-[var(--ink-soft)]" />
         </div>
       ) : null}
+
+      <AccordionReveal open={open} flashKey={open ? "stage-unlocked" : ""}>
+        <div className="space-y-4 pt-0.5">
+          {/* Primary lane: Record Output */}
+          <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)]/60 p-4 space-y-3">
+            <p className="text-[11px] font-medium uppercase tracking-[0.4px] text-[var(--ink-soft)]">
+              2. Record Output
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
+                Good quantity produced
+                <Input type="number" min="0" step="any" className="h-10" value={good} onChange={(event) => setEditedGood({ forRemaining: remaining, value: event.target.value })} />
+              </label>
+              {name === "polishing" ? (
+                <label className="grid gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
+                  Polish type
+                  <select className={selectClass} value={polish} onChange={(event) => setPolish(event.target.value)}>
+                    <option value="">Select dry or wet</option>
+                    <option value="dry">Dry polish</option>
+                    <option value="wet">Wet polish</option>
+                  </select>
+                </label>
+              ) : null}
+              {name === "shaping" ? (
+                <label className="grid gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
+                  First piece inspection
+                  <select
+                    className={selectClass}
+                    value={firstPiece === null ? "" : firstPiece ? "yes" : "no"}
+                    onChange={(event) => setFirstPiece(event.target.value === "" ? null : event.target.value === "yes")}
+                  >
+                    <option value="">Did first piece pass?</option>
+                    <option value="yes">Yes — first piece OK</option>
+                    <option value="no">No — rework / hold</option>
+                  </select>
+                </label>
+              ) : null}
+            </div>
+
+            {name === "cutting" && sheets.length > 0 ? (
+              <div className="space-y-2.5 pt-1">
+                <p className="text-[11px] font-medium uppercase tracking-[0.4px] text-[var(--ink-soft)]">Sheet usage & remnants</p>
+                {sheets.map((row) => {
+                  const draft = sheetDraft[row.input_id || ""] ?? { used: "", remnant: "", size: "" }
+                  return (
+                    <div key={row.input_id} className="grid gap-2 sm:grid-cols-4">
+                      <div className="flex items-center text-xs font-medium text-[var(--ink)]">{row.item_name}</div>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="any"
+                        placeholder="Sheets used"
+                        value={draft.used}
+                        onChange={(event) =>
+                          setSheetDraft({ ...sheetDraft, [row.input_id || ""]: { ...draft, used: event.target.value } })
+                        }
+                      />
+                      <Input
+                        type="number"
+                        min="0"
+                        step="any"
+                        placeholder="Remnant returned"
+                        value={draft.remnant}
+                        onChange={(event) =>
+                          setSheetDraft({ ...sheetDraft, [row.input_id || ""]: { ...draft, remnant: event.target.value } })
+                        }
+                      />
+                      <Input
+                        placeholder="Remnant size"
+                        value={draft.size}
+                        onChange={(event) =>
+                          setSheetDraft({ ...sheetDraft, [row.input_id || ""]: { ...draft, size: event.target.value } })
+                        }
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            ) : null}
+
+            <div className="pt-1">
+              <ConfirmButton
+                type="button"
+                confirmed={confirmPulse.confirmed && lastPulse === "complete"}
+                confirmedLabel="Output Saved"
+                disabled={busy || !open || !choice || !good || (name === "polishing" && !polish) || (name === "shaping" && firstPiece === null)}
+                className="h-11 w-full sm:w-auto sm:min-w-48"
+                onClick={() =>
+                  void send("complete", `/stages/${stage.id}/complete`, {
+                    ...choice,
+                    quantity: good,
+                    polish_type: name === "polishing" ? polish : null,
+                    first_piece_ok: name === "shaping" ? firstPiece : null,
+                    sheets:
+                      name === "cutting"
+                        ? sheets
+                            .map((row) => {
+                              const draft = sheetDraft[row.input_id || ""] ?? { used: "", remnant: "", size: "" }
+                              return {
+                                input_id: row.input_id,
+                                sheets_used: draft.used || "0",
+                                remnant_quantity: draft.remnant || "0",
+                                remnant_size: draft.size.trim() || null,
+                              }
+                            })
+                            .filter((line) => Number(line.sheets_used) > 0 || Number(line.remnant_quantity) > 0)
+                        : [],
+                  })
+                }
+              >
+                Complete Output
+              </ConfirmButton>
+            </div>
+          </div>
+
+          {/* Progressive Disclosure (Hick's Law): Scrap & Problem Logging */}
+          <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)]/40">
+            <button
+              type="button"
+              className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2.5 text-left"
+              aria-expanded={exceptionsShown}
+              onClick={() => setExceptionsOpen((curr) => !curr)}
+            >
+              <span className="flex items-center gap-2 text-xs font-medium text-[var(--ink)]">
+                Log Scrap & Report Problem
+                {Number(stage.scrap_quantity || 0) > 0 ? (
+                  <span className="tone tone-amber rounded px-1.5 py-0.5 text-[10px]">
+                    {stage.scrap_quantity} scrap
+                  </span>
+                ) : null}
+                {stage.problem_reason ? (
+                  <span className="tone tone-rose rounded px-1.5 py-0.5 text-[10px]">Issue open</span>
+                ) : null}
+              </span>
+              <BlurIconSwap swapKey={exceptionsShown ? "open" : "closed"}>
+                <ChevronDown className={cn("size-4 text-[var(--ink-soft)] transition-transform duration-150", exceptionsShown && "rotate-180")} />
+              </BlurIconSwap>
+            </button>
+            <AccordionReveal open={exceptionsShown}>
+              <div className="grid gap-4 border-t border-[var(--line)] p-4 sm:grid-cols-2">
+                <div className="space-y-3">
+                  <p className="text-[11px] font-medium uppercase tracking-[0.4px] text-[var(--ink-soft)]">Log Scrap</p>
+                  <Input type="number" min="0" step="any" className="h-10" placeholder="Scrap quantity" value={scrapQty} onChange={(event) => setScrapQty(event.target.value)} />
+                  <select className={selectClass} value={scrapReason} onChange={(event) => setScrapReason(event.target.value)}>
+                    {SCRAP_REASONS.map((reason) => (
+                      <option key={reason} value={reason}>{reason}</option>
+                    ))}
+                  </select>
+                  <ConfirmButton
+                    type="button"
+                    variant="outline"
+                    confirmed={confirmPulse.confirmed && lastPulse === "scrap"}
+                    confirmedLabel="Scrap Logged"
+                    disabled={busy || !open || !choice || !scrapQty}
+                    className="h-10 w-full"
+                    onClick={() => void send("scrap", `/stages/${stage.id}/scrap`, { ...choice, quantity: scrapQty, reason: scrapReason })}
+                  >
+                    Record Scrap
+                  </ConfirmButton>
+                </div>
+
+                <div className="space-y-3">
+                  <p className="text-[11px] font-medium uppercase tracking-[0.4px] text-[var(--ink-soft)]">Report Problem</p>
+                  <select className={selectClass} value={problem} onChange={(event) => setProblem(event.target.value)}>
+                    {PROBLEM_REASONS.map((reason) => (
+                      <option key={reason} value={reason}>{reason}</option>
+                    ))}
+                  </select>
+                  {problem === "machine down" && (machinesLoading || roster.length > 0) ? (
+                    <select className={selectClass} disabled={machinesLoading} value={machineId} onChange={(event) => setMachineId(event.target.value)}>
+                      <option value="">{machinesLoading ? "Loading machines…" : "Choose a machine"}</option>
+                      {roster.map((machine) => (
+                        <option key={machine.id} value={machine.id}>
+                          {machine.name}{machine.status === "down" ? " (down)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                  <Input className="h-10" placeholder="Optional note" value={problemNote} onChange={(event) => setProblemNote(event.target.value)} />
+                  <ConfirmButton
+                    type="button"
+                    variant="outline"
+                    confirmed={confirmPulse.confirmed && lastPulse === "problem"}
+                    confirmedLabel="Problem Logged"
+                    disabled={busy || !open || (problem === "machine down" && roster.length > 0 && !machineId)}
+                    className="h-10 w-full"
+                    onClick={() =>
+                      void send("problem", `/stages/${stage.id}/problem`, {
+                        reason: problem,
+                        note: problemNote || null,
+                        machine_id: problem === "machine down" && machineId ? machineId : null,
+                      })
+                    }
+                  >
+                    Log Problem
+                  </ConfirmButton>
+                </div>
+              </div>
+            </AccordionReveal>
+          </div>
+
+          {/* Step 4: Outsourcing / Send Out */}
+          {stage.allows_send_out ? (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/8">
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2.5 text-left"
+                aria-expanded={vendorOpen}
+                onClick={() => setVendorOpen((curr) => !curr)}
+              >
+                <span className="flex flex-wrap items-center gap-2 text-xs font-medium text-[var(--ink)]">
+                  Outside Vendor Processing
+                  {openSends.length > 0 ? (
+                    <span className="tone tone-amber rounded px-1.5 py-0.5 text-[10px]">
+                      {openSends.length} out
+                    </span>
+                  ) : null}
+                  {stage.standard_scrap_percent != null && stage.standard_scrap_percent !== "" ? (
+                    <span className="text-[11px] text-[var(--ink-soft)]">Usual scrap ~{stage.standard_scrap_percent}%</span>
+                  ) : null}
+                </span>
+                <BlurIconSwap swapKey={vendorOpen ? "open" : "closed"}>
+                  <ChevronDown className={cn("size-4 text-[var(--ink-soft)] transition-transform duration-150", vendorOpen && "rotate-180")} />
+                </BlurIconSwap>
+              </button>
+              <AccordionReveal open={vendorOpen}>
+                <div className="grid gap-4 border-t border-amber-500/20 p-4">
+                  <div className="grid gap-2.5 sm:grid-cols-4">
+                    <select className={selectClass} disabled={vendorsLoading} value={vendorId} onChange={(event) => setVendorId(event.target.value)}>
+                      <option value="">{vendorsLoading ? "Loading vendors…" : "Vendor"}</option>
+                      {vendors.map((vendor) => (
+                        <option key={vendor.id} value={vendor.id}>{vendor.name}</option>
+                      ))}
+                    </select>
+                    <Input type="number" min="0" step="any" className="h-10" placeholder="Qty leaving" value={sendQty} onChange={(event) => setSendQty(event.target.value)} />
+                    <Input type="date" className="h-10" value={sentOn} onChange={(event) => setSentOn(event.target.value)} />
+                    <ConfirmButton
+                      type="button"
+                      variant="outline"
+                      confirmed={confirmPulse.confirmed && lastPulse === "send"}
+                      confirmedLabel="Sent Out"
+                      disabled={busy || !open || !vendorId || !(Number(sendQty) > 0)}
+                      className="h-10"
+                      onClick={() =>
+                        void send("send", `/stages/${stage.id}/send`, {
+                          supplier_id: vendorId,
+                          quantity: sendQty,
+                          sent_on: sentOn || null,
+                        })
+                      }
+                    >
+                      Send out
+                    </ConfirmButton>
+                  </div>
+                  <div className="grid gap-2.5 sm:grid-cols-4">
+                    <select className={selectClass} value={sendId} onChange={(event) => setSendId(event.target.value)}>
+                      <option value="">{openSends.length ? "Which send returned?" : "Nothing outside"}</option>
+                      {openSends.map((row) => (
+                        <option key={row.id} value={row.id}>
+                          {row.still_out} at {row.supplier_name} · {row.sent_on}
+                        </option>
+                      ))}
+                    </select>
+                    <Input type="number" min="0" step="any" className="h-10" placeholder="Good back" value={backGood} onChange={(event) => setBackGood(event.target.value)} />
+                    <Input type="number" min="0" step="any" className="h-10" placeholder="Rejected" value={backRejected} onChange={(event) => setBackRejected(event.target.value)} />
+                    <ConfirmButton
+                      type="button"
+                      variant="outline"
+                      confirmed={confirmPulse.confirmed && lastPulse === "return"}
+                      confirmedLabel="Received"
+                      disabled={busy || !open || !sendId || !(Number(backGood) > 0 || Number(backRejected) > 0)}
+                      className="h-10"
+                      onClick={() =>
+                        void send("return", `/stages/${stage.id}/return`, {
+                          send_id: sendId,
+                          good_quantity: backGood || "0",
+                          rejected_quantity: backRejected || "0",
+                        })
+                      }
+                    >
+                      Came back
+                    </ConfirmButton>
+                  </div>
+                </div>
+              </AccordionReveal>
+            </div>
+          ) : null}
+        </div>
+      </AccordionReveal>
     </div>
   )
 }
