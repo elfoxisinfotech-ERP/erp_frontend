@@ -118,6 +118,7 @@ export function demoAnswer(path: string, options: RequestInit = {}): unknown {
   if (pathname.startsWith("/api/trading/summary")) return tradingSummary()
   if (pathname === "/api/trading/items") return tradingItems()
   if (pathname.startsWith("/api/floor/summary")) return floorSummary(url)
+  if (pathname.startsWith("/api/floor/series")) return floorSeries(url)
   if (pathname === "/api/departments") return departments()
   if (pathname === "/api/wages" || pathname.startsWith("/api/wages/")) return wages(method)
   if (pathname.startsWith("/api/reports/ca-export")) return undefined
@@ -450,6 +451,29 @@ function tradingItems() {
       incoming_qty: "0",
     })),
   ]
+}
+
+function floorSeries(url: URL) {
+  const store = load()
+  const from = url.searchParams.get("date_from") ?? ""
+  const to = url.searchParams.get("date_to") ?? from
+  const day = from || to
+  return {
+    date_from: from,
+    date_to: to,
+    previous_from: from,
+    previous_to: to,
+    departments: store.operations.map((op) => ({
+      operation_id: op.id,
+      name: op.name,
+      default_scrap_percent: op.default_scrap_percent ?? "5",
+      made: day ? { unit: "pcs", points: [{ date: day, quantity: "4" }] } : null,
+      used: day ? { unit: "kg", points: [{ date: day, quantity: "12" }] } : null,
+      scrap: day ? { unit: "kg", points: [{ date: day, quantity: "1" }] } : null,
+      previous_month_made: "8",
+      top_scrap_worker: store.workers.find((worker) => worker.operation_id === op.id)?.name ?? null,
+    })),
+  }
 }
 
 function floorSummary(url: URL) {

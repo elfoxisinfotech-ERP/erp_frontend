@@ -5,12 +5,22 @@ import {
   BarChart3,
   Check,
   ChevronDown,
+  Download,
   History,
   Layers,
 } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
-import { PageLoading } from "@/components/PlantLoader"
+import {
+  AccordionReveal,
+  BentoBlock,
+  BentoSkeletonGrid,
+  BlockLabel,
+  BlurIconSwap,
+  ConfirmButton,
+} from "@/components/ui/motion"
+import { useConfirmPulse } from "@/lib/confirm-pulse"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Notice, PageTitle, StatusBadge } from "@/components/plant-ui"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { roleCan } from "@/lib/access"
@@ -45,6 +55,18 @@ type Planner = {
 }
 type Stock = { id?: string; kind: string; name: string; on_hand: string; held: string; available: string; status: string }
 type Hold = { quantity: string; label: string; kind: string; to: string | null }
+type Movement = { created_at: string; quantity: string; reason: string; note: string | null }
+type ReportSection = "all" | "scrap" | "inventory" | "ledger"
+
+const REPORTS_SKELETON: ("1x1" | "1x2" | "2x1")[] = [
+  "1x1",
+  "1x1",
+  "2x1",
+  "1x2",
+  "1x1",
+  "1x1",
+  "1x1",
+]
 
 function statusTags(status: string) {
   const low = status === "low" || status === "low_stock" || status.endsWith("_low")
@@ -77,7 +99,7 @@ function StockStatus({ status }: { status: string }) {
     </span>
   )
 }
-type Movement = { created_at: string; quantity: string; reason: string; note: string | null }
+
 const RANGES: { id: Period; label: string }[] = [
   { id: "today", label: "Today" },
   { id: "yesterday", label: "Yesterday" },
@@ -164,7 +186,7 @@ function WasteMark({ good, scrap }: { good: number; scrap: number }) {
   const share = total > 0 ? Math.min(100, (scrap / total) * 100) : 0
   return (
     <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden>
-      <div className="h-full" style={{ width: `${share}%`, background: "var(--money-down)" }} />
+      <div className="h-full transition-[width] duration-300 ease-out" style={{ width: `${share}%`, background: "var(--money-down)" }} />
     </div>
   )
 }
@@ -184,12 +206,12 @@ function RangeMenu({
     <div className="relative" data-range="">
       <button
         type="button"
-        className="inline-flex h-9 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)]"
+        className="inline-flex h-10 items-center gap-2 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3.5 text-xs font-medium text-[var(--ink)] hover:border-[var(--line-strong)] hover:bg-[var(--hover)]"
         aria-expanded={open}
         onClick={() => onOpen(!open)}
       >
         {RANGES.find((item) => item.id === period)?.label}
-        <ChevronDown className="size-3.5 text-[var(--ink-soft)]" />
+        <ChevronDown className={cn("size-3.5 text-[var(--ink-soft)] transition-transform duration-150", open && "rotate-180")} />
       </button>
       {open ? (
         <div className="pop-grow absolute right-0 z-40 mt-2 w-44 origin-top-right rounded-md border border-[var(--line)] bg-[var(--surface-3)] p-1">
@@ -198,7 +220,7 @@ function RangeMenu({
               key={item.id}
               type="button"
               className={cn(
-                "flex h-9 w-full items-center rounded-md px-2 text-left text-xs font-medium",
+                "flex h-9 w-full items-center rounded-md px-2.5 text-left text-xs font-medium",
                 period === item.id ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "text-[var(--ink)] hover:bg-[var(--hover)]",
               )}
               onClick={() => {
@@ -244,12 +266,15 @@ function ColumnPin({
 }) {
   const justify = align === "right" ? "justify-end" : align === "center" ? "justify-center" : "justify-start"
   return (
-    <TableHead className="p-0 text-xs font-bold text-gray-700">
+    <TableHead className="p-0">
       <button
         ref={buttonRef}
         type="button"
         data-ledger-menu=""
-        className={cn("flex h-11 w-full items-center gap-1 px-4 uppercase", justify)}
+        className={cn(
+          "flex h-11 w-full items-center gap-1 px-4 text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)] uppercase hover:text-[var(--ink)]",
+          justify,
+        )}
         aria-expanded={open}
         onClick={() => {
           const rect = buttonRef.current?.getBoundingClientRect()
@@ -258,24 +283,34 @@ function ColumnPin({
         }}
       >
         {label}{pins.length > 0 ? ` · ${pins.length}` : ""}
-        <ChevronDown className="size-3.5" />
+        <ChevronDown className={cn("size-3.5 transition-transform duration-150", open && "rotate-180")} />
       </button>
       {open ? createPortal(
         <div
           ref={menuRef}
           data-ledger-menu=""
-          className="pop-grow fixed z-50 rounded-md border border-[var(--line)] bg-[var(--surface-3)] p-3 text-left normal-case"
+          className="pop-grow fixed z-50 rounded-md border border-[var(--line-strong)] bg-[var(--surface-3)] p-3 text-left normal-case"
           style={{ top: box.top, left: box.left, width, transformOrigin: "top left" }}
         >
           <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Show these on top</p>
-          <div className="mt-2 grid max-h-60 gap-1.5 overflow-auto">
+          <div className="mt-2 grid max-h-60 gap-1 overflow-auto custom-scroll">
             {choices.length === 0 ? <p className="text-xs text-[var(--ink-muted)]">Nothing in this list.</p> : null}
-            {choices.map((choice) => (
-              <button key={choice.id} type="button" className="flex items-center justify-between gap-2" onClick={() => onToggle(choice.id)}>
-                <span className="text-xs font-medium text-[var(--ink)]">{choice.label}</span>
-                {pins.includes(choice.id) ? <Check className="size-3.5 text-[var(--scheme)]" /> : <span className="size-3.5" />}
-              </button>
-            ))}
+            {choices.map((choice) => {
+              const pinned = pins.includes(choice.id)
+              return (
+                <button
+                  key={choice.id}
+                  type="button"
+                  className="flex min-h-8 items-center justify-between gap-2 rounded-md px-2 text-left hover:bg-[var(--hover)]"
+                  onClick={() => onToggle(choice.id)}
+                >
+                  <span className="truncate text-xs font-medium text-[var(--ink)]">{choice.label}</span>
+                  <BlurIconSwap swapKey={pinned ? "on" : "off"}>
+                    {pinned ? <Check className="size-3.5 text-[var(--scheme)]" /> : <span className="size-3.5" />}
+                  </BlurIconSwap>
+                </button>
+              )
+            })}
           </div>
         </div>,
         document.body,
@@ -287,7 +322,8 @@ function ColumnPin({
 export function ReportsPage() {
   const { user } = useAuth()
   const shown = useLocation().pathname === "/reports"
-  const [planner, setPlanner] = useState<Planner | null>(null)
+  const [period, setPeriod] = useState<Period>("today")
+  const [planner, setPlanner] = useState<Planner | null>(() => peek<Planner>("/api/reports/planner?period=today") ?? null)
   const [stock, setStock] = useState<Stock[]>(
     () => peek<{ stock: Stock[] }>("/api/reports/inventory")?.stock ?? [],
   )
@@ -300,19 +336,21 @@ export function ReportsPage() {
     const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }).format(now)
     return parts.slice(0, 7)
   })
-  const [period, setPeriod] = useState<Period>("today")
   const [rangeOpen, setRangeOpen] = useState(false)
   const [dockRange, setDockRange] = useState(false)
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
   const [pastOpen, setPastOpen] = useState(false)
+  const [sectionView, setSectionView] = useState<ReportSection>("all")
   const rangeAnchor = useRef<HTMLDivElement>(null)
   const [loading, setLoading] = useState(() => peek("/api/reports/inventory") === undefined)
-  const [plannerReady, setPlannerReady] = useState(false)
+  const [plannerReady, setPlannerReady] = useState(() => peek("/api/reports/planner?period=today") !== undefined)
+  const [refreshing, setRefreshing] = useState(false)
   const money = roleCan(user?.role_name, "view_financials")
   const seesWages = roleCan(user?.role_name, "manage_staff_users") || roleCan(user?.role_name, "view_financials")
   const [wageOwed, setWageOwed] = useState<string | null>(null)
   const [exporting, setExporting] = useState<"sales" | "purchases" | null>(null)
   const [exportMenu, setExportMenu] = useState(false)
+  const exportPulse = useConfirmPulse(1400)
   const exportButtonRef = useRef<HTMLButtonElement>(null)
   const exportMenuRef = useRef<HTMLDivElement>(null)
   const [exportBox, setExportBox] = useState({ top: 0, left: 0 })
@@ -357,11 +395,20 @@ export function ReportsPage() {
   const reasonMenuRef = useRef<HTMLDivElement>(null)
   const deltaMenuRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (!seesWages) {
-      setWageOwed(null)
-      return
+  function pickPeriod(next: Period) {
+    setPeriod(next)
+    const cached = peek<Planner>(`/api/reports/planner?period=${next}`)
+    if (cached) {
+      setPlanner(cached)
+      setPlannerReady(true)
+      setRefreshing(false)
+    } else if (planner) {
+      setRefreshing(true)
     }
+  }
+
+  useEffect(() => {
+    if (!seesWages) return
     let stop = false
     api<{ total_owed: string }>("/api/reports/wages")
       .then((wages) => {
@@ -377,13 +424,10 @@ export function ReportsPage() {
 
   useEffect(() => {
     const bounds = ledgerDates(ledgerSpan, ledgerFrom, ledgerTo)
-    if (!bounds) {
-      setMovements([])
-      setLoading(false)
-      return
-    }
+    if (!bounds) return
     let stop = false
-    api<{ stock: Stock[]; movements: Movement[] }>(`/api/reports/inventory?date_from=${bounds.from}&date_to=${bounds.to}`)
+    const path = `/api/reports/inventory?date_from=${bounds.from}&date_to=${bounds.to}`
+    api<{ stock: Stock[]; movements: Movement[] }>(path)
       .then((inventory) => {
         if (stop) return
         setStock(inventory.stock)
@@ -410,7 +454,10 @@ export function ReportsPage() {
         if (!stop) setError(errorMessage(caught))
       })
       .finally(() => {
-        if (!stop) setPlannerReady(true)
+        if (!stop) {
+          setPlannerReady(true)
+          setRefreshing(false)
+        }
       })
     return () => {
       stop = true
@@ -418,25 +465,17 @@ export function ReportsPage() {
   }, [period])
 
   useEffect(() => {
-    if (!shown) {
-      setPeriod("today")
-      setDockRange(false)
-      setPastOpen(false)
-    }
-  }, [shown])
-
-  useEffect(() => {
-    setHeaderSlot(document.getElementById("header-range"))
-  }, [])
-
-  useEffect(() => {
     if (!shown) return
     const pin = () => {
       const node = rangeAnchor.current
       if (!node) return
-      setDockRange(node.getBoundingClientRect().top < 64)
+      const shouldDock = node.getBoundingClientRect().top < 64
+      setDockRange(shouldDock)
+      if (shouldDock) {
+        const slot = document.getElementById("header-range")
+        if (slot) setHeaderSlot(slot)
+      }
     }
-    pin()
     window.addEventListener("scroll", pin, { passive: true })
     return () => window.removeEventListener("scroll", pin)
   }, [shown])
@@ -500,12 +539,12 @@ export function ReportsPage() {
     const copy = [...stock]
     copy.sort((left, right) => {
       if (statusPins.length > 0) {
-        const pinRank = (row: Stock) => {
+        const score = (row: Stock) => {
           const tags = statusTags(row.status)
           const places = statusPins.map((pin, index) => (tags.includes(pin) ? index : statusPins.length))
           return Math.min(...places)
         }
-        const pinned = pinRank(left) - pinRank(right)
+        const pinned = score(left) - score(right)
         if (pinned !== 0) return pinned
       }
       if (kindPins.length > 0) {
@@ -529,6 +568,7 @@ export function ReportsPage() {
   }, [orderedStock, stockQuery])
 
   const orderedMovements = useMemo(() => {
+    if (!ledgerDates(ledgerSpan, ledgerFrom, ledgerTo)) return []
     const copy = [...movements]
     copy.sort((left, right) => {
       const delta = (row: Movement) => (Number(row.quantity) < 0 ? "negative" : "positive")
@@ -542,7 +582,7 @@ export function ReportsPage() {
       return new Date(right.created_at).getTime() - new Date(left.created_at).getTime()
     })
     return copy
-  }, [movements, deltaPins, notePins, reasonPins])
+  }, [movements, deltaPins, notePins, reasonPins, ledgerSpan, ledgerFrom, ledgerTo])
 
   const noteChoices = useMemo(() => {
     const seen = new Set<string>()
@@ -557,7 +597,7 @@ export function ReportsPage() {
   }, [movements])
 
   useEffect(() => {
-    if (!ledgerOpen) return
+    if (!ledgerOpen && sectionView !== "ledger") return
     const node = ledgerBodyRef.current
     if (!node) return
     const read = () => {
@@ -576,7 +616,7 @@ export function ReportsPage() {
     read()
     node.addEventListener("scroll", read, { passive: true })
     return () => node.removeEventListener("scroll", read)
-  }, [ledgerOpen, orderedMovements])
+  }, [ledgerOpen, sectionView, orderedMovements])
 
   function toggleKindPin(tag: string) {
     setKindPins((current) => current.includes(tag) ? current.filter((item) => item !== tag) : [...current, tag])
@@ -606,11 +646,26 @@ export function ReportsPage() {
       .finally(() => setHoldsLoading(false))
   }
 
+  function triggerExport(kind: "sales" | "purchases") {
+    setExportMenu(false)
+    setExporting(kind)
+    const filename = kind === "sales" ? `sale_report_${month}.pdf` : `purchase_report_${month}.pdf`
+    void downloadFile(`/api/reports/ca-export?month=${month}&kind=${kind}`, filename)
+      .then(() => {
+        exportPulse.trigger()
+      })
+      .catch((caught) => setError(errorMessage(caught)))
+      .finally(() => setExporting(null))
+  }
+
   const orders = planner?.orders ?? []
   const jobs = planner?.jobs ?? []
   const departments = planner?.departments ?? []
+  const visibleWage = seesWages ? wageOwed : null
   const scrapTotal = departments.reduce((sum, row) => sum + Number(row.scrap || 0), 0)
   const goodTotal = departments.reduce((sum, row) => sum + Number(row.good_after || 0), 0)
+  const overAllowance = departments.filter((row) => Number(row.scrap || 0) > Number(row.allowance || 0)).length
+  const underOrOn = Math.max(0, departments.length - overAllowance)
   const gstValue = Number(planner?.gst_sales ?? 0)
   const nonGstValue = Number(planner?.non_gst_sales ?? 0)
   const billedShare = gstValue + nonGstValue
@@ -618,9 +673,13 @@ export function ReportsPage() {
   const rawCount = planner?.raw_count ?? stock.filter((row) => row.kind !== "product").length
   const productCount = planner?.product_count ?? stock.filter((row) => row.kind === "product").length
   const lateJobs = planner?.late_jobs ?? []
+  const showScrap = sectionView === "all" || sectionView === "scrap"
+  const showInventory = sectionView === "all" || sectionView === "inventory"
+  const showLedger = sectionView === "all" || sectionView === "ledger"
+  const ledgerExpanded = sectionView === "ledger" || ledgerOpen
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-rise">
       <PageTitle
         title="Plant Analytics & Reports"
         hint={
@@ -630,622 +689,768 @@ export function ReportsPage() {
         }
         icon={BarChart3}
         badge="Analytics"
-        action={
-            <div className="flex items-center gap-2">
-              <div ref={rangeAnchor} className="flex h-9 items-center">
-                {dockRange ? null : (
-                  <RangeMenu period={period} open={rangeOpen} onOpen={setRangeOpen} onPick={setPeriod} />
-                )}
-              </div>
-          {money ? (
-            <>
-              <input type="month" className="h-9 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-sm text-[var(--ink)]" value={month} onChange={(event) => setMonth(event.target.value)} />
-              <button
-                ref={exportButtonRef}
-                type="button"
-                disabled={exporting !== null}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--scheme)] px-3 text-xs font-medium text-white disabled:opacity-60"
-                aria-expanded={exportMenu}
-                onClick={() => {
-                  const rect = exportButtonRef.current?.getBoundingClientRect()
-                  if (rect) setExportBox({ top: rect.bottom + 8, left: Math.min(Math.max(8, rect.left), window.innerWidth - 228) })
-                  setExportMenu((open) => !open)
-                }}
-              >
-                {exporting === "sales" ? "Preparing sale register…" : exporting === "purchases" ? "Preparing purchase register…" : "Export"}
-                <ChevronDown className="size-3.5" />
-              </button>
-              {exportMenu ? createPortal(
-                <div
-                  ref={exportMenuRef}
-                  className="pop-grow fixed z-50 w-56 rounded-md border border-[var(--line)] bg-[var(--surface-3)] p-2 text-left"
-                  style={{ top: exportBox.top, left: exportBox.left, transformOrigin: "top left" }}
-                >
-                  <p className="px-2 py-1 text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">PDF for {month}</p>
-                  <button
-                    type="button"
-                    disabled={exporting !== null}
-                    className="flex h-9 w-full items-center rounded-md px-2 text-left text-xs font-medium text-[var(--ink)] hover:bg-[var(--hover)] disabled:opacity-60"
-                    onClick={() => {
-                      setExportMenu(false)
-                      setExporting("sales")
-                      void downloadFile(`/api/reports/ca-export?month=${month}&kind=sales`, `sale_report_${month}.pdf`)
-                        .catch((caught) => setError(errorMessage(caught)))
-                        .finally(() => setExporting(null))
-                    }}
-                  >
-                    {exporting === "sales" ? "Preparing sale register…" : "Sale GST Register"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exporting !== null}
-                    className="flex h-9 w-full items-center rounded-md px-2 text-left text-xs font-medium text-[var(--ink)] hover:bg-[var(--hover)] disabled:opacity-60"
-                    onClick={() => {
-                      setExportMenu(false)
-                      setExporting("purchases")
-                      void downloadFile(`/api/reports/ca-export?month=${month}&kind=purchases`, `purchase_report_${month}.pdf`)
-                        .catch((caught) => setError(errorMessage(caught)))
-                        .finally(() => setExporting(null))
-                    }}
-                  >
-                    {exporting === "purchases" ? "Preparing purchase register…" : "Purchase Register"}
-                  </button>
-                </div>,
-                document.body,
-              ) : null}
-            </>
-          ) : null}
+        action={(
+          <div className="flex flex-wrap items-center gap-3">
+            {refreshing ? (
+              <span className="text-[11px] font-medium text-[var(--ink-soft)] animate-fade-in">Updating…</span>
+            ) : null}
+            <div ref={rangeAnchor} className="flex h-10 items-center">
+              {dockRange && shown ? null : (
+                <RangeMenu period={period} open={rangeOpen} onOpen={setRangeOpen} onPick={pickPeriod} />
+              )}
             </div>
-        }
+            {money ? (
+              <>
+                <input
+                  type="month"
+                  aria-label="Export month"
+                  className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)]"
+                  value={month}
+                  onChange={(event) => setMonth(event.target.value)}
+                />
+                <ConfirmButton
+                  ref={exportButtonRef}
+                  type="button"
+                  confirmed={exportPulse.confirmed}
+                  confirmedLabel="Downloaded"
+                  disabled={exporting !== null}
+                  className="h-10 px-4 text-xs"
+                  aria-expanded={exportMenu}
+                  onClick={() => {
+                    const rect = exportButtonRef.current?.getBoundingClientRect()
+                    if (rect) setExportBox({ top: rect.bottom + 8, left: Math.min(Math.max(8, rect.left), window.innerWidth - 228) })
+                    setExportMenu((open) => !open)
+                  }}
+                >
+                  <BlurIconSwap swapKey={exporting ?? "idle"}>
+                    <Download className="size-3.5" />
+                  </BlurIconSwap>
+                  {exporting === "sales" ? "Preparing sale register…" : exporting === "purchases" ? "Preparing purchase register…" : "Export"}
+                  <ChevronDown className={cn("size-3.5 transition-transform duration-150", exportMenu && "rotate-180")} />
+                </ConfirmButton>
+                {exportMenu ? createPortal(
+                  <div
+                    ref={exportMenuRef}
+                    className="pop-grow fixed z-50 w-56 rounded-md border border-[var(--line-strong)] bg-[var(--surface-3)] p-2 text-left"
+                    style={{ top: exportBox.top, left: exportBox.left, transformOrigin: "top left" }}
+                  >
+                    <p className="px-2 py-1 text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">PDF for {month}</p>
+                    <button
+                      type="button"
+                      disabled={exporting !== null}
+                      className="flex h-9 w-full items-center rounded-md px-2 text-left text-xs font-medium text-[var(--ink)] hover:bg-[var(--hover)] disabled:opacity-60"
+                      onClick={() => triggerExport("sales")}
+                    >
+                      {exporting === "sales" ? "Preparing sale register…" : "Sale GST Register"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exporting !== null}
+                      className="flex h-9 w-full items-center rounded-md px-2 text-left text-xs font-medium text-[var(--ink)] hover:bg-[var(--hover)] disabled:opacity-60"
+                      onClick={() => triggerExport("purchases")}
+                    >
+                      {exporting === "purchases" ? "Preparing purchase register…" : "Purchase Register"}
+                    </button>
+                  </div>,
+                  document.body,
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        )}
       />
-      {dockRange && headerSlot ? createPortal(
-        <RangeMenu period={period} open={rangeOpen} onOpen={setRangeOpen} onPick={setPeriod} />,
+      {shown && dockRange && headerSlot ? createPortal(
+        <RangeMenu period={period} open={rangeOpen} onOpen={setRangeOpen} onPick={pickPeriod} />,
         headerSlot,
       ) : null}
 
       {error ? <Notice variant="error">{error}</Notice> : null}
 
       {loading || !plannerReady ? (
-        <PageLoading label="Loading reports" variant="stats" count={4} />
+        <BentoSkeletonGrid blocks={REPORTS_SKELETON} label="Loading reports" />
       ) : (
         <>
-          <div className="grid gap-4 lg:grid-cols-4">
-            <section className="interactive-card flex min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 lg:col-span-2">
-              <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">SALES ORDERS</p>
-              <table className="mt-2 w-full table-fixed text-[11px]">
-                <thead>
-                  <tr className="text-[10px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
-                    <th className="pb-1 text-left font-medium">Order</th>
-                    <th className="pb-1 text-left font-medium">Who</th>
-                    <th className="pb-1 text-left font-medium">Where</th>
-                    <th className="pb-1 text-right font-medium">When</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orders.length === 0 ? (
-                    <tr><td colSpan={4} className="py-2 text-[var(--ink-muted)]">No orders in this range</td></tr>
-                  ) : orders.map((row) => (
-                    <tr key={row.id}>
-                      <td className="max-w-0 truncate py-1.5 pr-2 text-[var(--ink)]">
-                        <Link to="/sales" className="hover:text-[var(--scheme)]">{row.label}</Link>
-                      </td>
-                      <td className="truncate py-1.5 pr-2 text-[var(--ink-muted)]">{row.customer_name}</td>
-                      <td className="truncate py-1.5 pr-2 text-[var(--ink-muted)]">{row.place}</td>
-                      <td className="py-1.5 text-right text-[var(--ink-muted)]">{when(row.created_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-
-            <section className="interactive-card flex min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 lg:col-span-2">
-              <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">TOTAL SALES BILLING</p>
-              <div className="mt-3 grid grid-cols-2">
-                <div className="min-w-0 pr-4">
+          {/* Uniform 3-size executive bento summary */}
+          <div className={cn("bento-grid transition-opacity duration-200", refreshing && "opacity-75")}>
+            {/* Row 1 Col 1: Total Sales Billing (1x1 horizontal) */}
+            <BentoBlock size="1x1" interactive={false} reveal>
+              <BlockLabel>Total sales billing</BlockLabel>
+              <div className="mt-2.5 grid grid-cols-2">
+                <div className="min-w-0 pr-3">
                   <p className="text-[11px] text-[var(--ink-soft)]">GST</p>
-                  <p className="mt-2"><span className="money-figure text-lg">{money ? rupees(planner?.gst_sales ?? 0) : "—"}</span></p>
+                  <p className="mt-1"><span className="money-figure text-sm">{money ? rupees(planner?.gst_sales ?? 0) : "—"}</span></p>
                 </div>
-                <div className="min-w-0 border-l border-[var(--line)] pl-4">
+                <div className="min-w-0 border-l border-[var(--line)] pl-3">
                   <p className="text-[11px] text-[var(--ink-soft)]">Non-GST</p>
-                  <p className="mt-2"><span className="money-figure text-lg">{money ? rupees(planner?.non_gst_sales ?? 0) : "—"}</span></p>
+                  <p className="mt-1"><span className="money-figure text-sm">{money ? rupees(planner?.non_gst_sales ?? 0) : "—"}</span></p>
                 </div>
               </div>
-              <div className="mt-4 h-2 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden>
+              <div className="mt-auto h-2 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden>
                 <div className="flex h-full">
-                  <div style={{ width: `${gstWidth}%` }} className="h-full bg-[var(--ink)]" />
-                  <div style={{ width: `${100 - gstWidth}%` }} className="h-full bg-[var(--ink-soft)]" />
+                  <div style={{ width: `${gstWidth}%` }} className="h-full bg-[var(--scheme)] transition-[width] duration-300" />
+                  <div style={{ width: `${100 - gstWidth}%` }} className="h-full bg-[var(--ink-soft)]/50 transition-[width] duration-300" />
                 </div>
               </div>
-            </section>
+            </BentoBlock>
 
-            <section className="interactive-card flex min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 lg:col-span-4">
-              <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">ACTIVE PLANT JOBS</p>
-              <table className="mt-2 w-full table-fixed text-[11px]">
-                <thead>
-                  <tr className="text-[10px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
-                    <th className="pb-1 text-left font-medium">Job</th>
-                    <th className="pb-1 text-center font-medium">Department</th>
-                    <th className="pb-1 text-center font-medium">Status</th>
-                    <th className="pb-1 text-center font-medium">Due</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {jobs.length === 0 ? (
-                    <tr><td colSpan={4} className="py-2 text-[var(--ink-muted)]">No jobs in this range</td></tr>
-                  ) : jobs.map((job) => (
-                    <tr key={job.id}>
-                      <td colSpan={4} className="p-0">
-                        <Link
-                          to={`/production?job=${job.id}`}
-                          className="grid grid-cols-4 items-center py-1.5 text-[var(--ink)] hover:text-[var(--scheme)]"
-                        >
-                          <span className="truncate pr-2">{job.product_name || "Job"}</span>
-                          <span className="truncate px-2 text-center text-[var(--ink-muted)]">{departmentLabel(job.department) || "—"}</span>
-                          <span className="truncate px-2 text-center capitalize text-[var(--ink-muted)]">{job.status.replaceAll("_", " ")}</span>
-                          <span className="text-center text-[var(--ink-muted)]">{when(job.due_at)}</span>
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-
-            <section className="interactive-card flex min-w-0 flex-col overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 lg:col-span-4">
-              <div className="flex flex-wrap items-end justify-between gap-4">
+            {/* Row 1 Col 2: Past Due & Payables (1x1 interactive toggle block) */}
+            <button
+              type="button"
+              className="bento-block bento-block-link bento-1x1 flex min-h-0 flex-col justify-between overflow-hidden p-5 text-left"
+              aria-expanded={pastOpen}
+              onClick={() => setPastOpen((open) => !open)}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <BlockLabel>Past due & holds</BlockLabel>
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--scheme)]">
+                  {pastOpen ? "Hide" : "Inspect"}
+                  <BlurIconSwap swapKey={pastOpen ? "open" : "closed"}>
+                    <ChevronDown className={cn("size-3.5 transition-transform duration-150", pastOpen && "rotate-180")} />
+                  </BlurIconSwap>
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-3">
                 <div>
-                  <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">SCRAP</p>
-                  <p className="mt-1 text-2xl font-medium tabular-nums text-[var(--ink)]">{compact(scrapTotal)}</p>
-                  <p className="text-[11px] text-[var(--ink-muted)]">After scrap {compact(goodTotal)}</p>
-                </div>
-                <div className="w-full max-w-xs">
-                  <WasteMark good={goodTotal} scrap={scrapTotal} />
-                  <p className="mt-1 text-[11px] text-[var(--ink-soft)]">
-                    {goodTotal + scrapTotal > 0 ? `${Math.round((scrapTotal / (goodTotal + scrapTotal)) * 100)}% wasted` : "No floor lines in this range"}
+                  <p className="text-[11px] text-[var(--ink-soft)]">Late jobs</p>
+                  <p className={cn("text-xl font-medium tabular-nums", lateJobs.length > 0 ? "text-[var(--money-down)]" : "text-[var(--ink)]")}>
+                    {lateJobs.length}
                   </p>
                 </div>
-              </div>
-              <table className="mt-4 w-full table-fixed text-[11px]">
-                <thead>
-                  <tr className="text-[10px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
-                    <th className="pb-1 text-left font-medium">Department</th>
-                    <th className="pb-1 text-center font-medium">%</th>
-                    <th className="pb-1 text-center font-medium">Scrap</th>
-                    <th className="pb-1 text-center font-medium">After scrap</th>
-                    <th className="pb-1 text-right font-medium">Allowance</th>
-                    <th className="pb-1 text-left font-medium">People</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {departments.length === 0 ? (
-                    <tr><td colSpan={6} className="py-2 text-[var(--ink-muted)]">No departments</td></tr>
-                  ) : departments.map((row) => {
-                    const scrap = Number(row.scrap || 0)
-                    const allowance = Number(row.allowance || 0)
-                    const tone = scrap > allowance ? "money-down" : scrap < allowance ? "money-up" : "text-[var(--ink-muted)]"
-                    const verdict = scrap > allowance ? "Over" : scrap < allowance ? "Under" : "On allowance"
-                    return (
-                      <tr key={row.name} className="align-top">
-                        <td className="py-2 pr-2 text-[var(--ink)]">{departmentLabel(row.name)}</td>
-                        <td className="py-2 text-center tabular-nums text-[var(--ink-muted)]">{compact(row.percent)}</td>
-                        <td className="py-2 text-center tabular-nums">
-                          <span className={tone}>{compact(row.scrap)}</span>
-                          <span className={cn("ml-1", tone)}>{verdict}</span>
-                        </td>
-                        <td className="py-2 text-center tabular-nums text-[var(--ink)]">{compact(row.good_after)}</td>
-                        <td className="py-2 text-right tabular-nums text-[var(--ink-muted)]">{compact(row.allowance)}</td>
-                        <td className="py-2">
-                          <div className="flex items-start gap-2">
-                            <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-[var(--line)] text-[10px] font-medium text-[var(--ink-muted)]">
-                              {row.people.length}
-                            </span>
-                            <ul className="min-w-0">
-                              {row.people.length === 0 ? <li className="text-[var(--ink-muted)]">Nobody assigned</li> : null}
-                              {row.people.map((person) => (
-                                <li key={person.name} className="truncate text-[var(--ink)]">
-                                  {person.name}
-                                  <span className="text-[var(--ink-muted)]"> · {compact(person.good)} good · {compact(person.scrap)} scrap</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </section>
-
-            <section className="interactive-card overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)] lg:col-span-4">
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-                aria-expanded={pastOpen}
-                onClick={() => setPastOpen((open) => !open)}
-              >
-                <span className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">PAST DUE</span>
-                <span className="min-w-0 truncate text-[11px] text-[var(--ink-muted)]">
-                  {lateJobs.length} late
-                  {" · "}
-                  {planner?.unpaid_count ?? 0} unpaid
-                  {money && planner?.unpaid_total != null ? ` · ${rupees(planner.unpaid_total)}` : ""}
-                  {seesWages && wageOwed != null ? ` · wages ${rupees(wageOwed)}` : ""}
-                </span>
-              </button>
-              {pastOpen ? (
-                <div className="border-t border-[var(--line)] px-4 py-3 text-[11px]">
-                  <Link to="/sales" className="font-medium text-[var(--ink)] hover:text-[var(--scheme)]">
-                    Unpaid invoices {planner?.unpaid_count ?? 0}
-                    {money && planner?.unpaid_total != null ? <span className="money-figure ml-2">{rupees(planner.unpaid_total)}</span> : null}
-                  </Link>
-                  {seesWages && wageOwed != null ? (
-                    <p className="mt-2 text-[var(--ink-muted)]">Wage owed this month <span className="money-figure">{rupees(wageOwed)}</span></p>
-                  ) : null}
-                  <ul className="mt-2 space-y-1">
-                    {lateJobs.length === 0 ? <li className="text-[var(--ink-muted)]">No late jobs in this range.</li> : null}
-                    {lateJobs.map((job) => (
-                      <li key={job.id}>
-                        <Link to={`/production?job=${job.id}`} className="font-medium text-[var(--ink)] hover:text-[var(--scheme)]">
-                          {job.product_name || "Job"}
-                        </Link>
-                        <span className="text-[var(--ink-muted)]"> · {departmentLabel(job.current_operation_name) || job.status} · {when(job.due_at)}</span>
-                      </li>
-                    ))}
-                  </ul>
+                <div>
+                  <p className="text-[11px] text-[var(--ink-soft)]">Unpaid bills</p>
+                  <p className="text-xl font-medium tabular-nums text-[var(--ink)]">{planner?.unpaid_count ?? 0}</p>
                 </div>
-              ) : null}
+              </div>
+              <p className="mt-auto truncate text-[11px] text-[var(--ink-muted)]">
+                {money && planner?.unpaid_total != null ? `${rupees(planner.unpaid_total)} unpaid` : "Tap to inspect late jobs"}
+                {seesWages && visibleWage != null ? ` · wages ${rupees(visibleWage)}` : ""}
+              </p>
+            </button>
+
+            {/* Row 1–2 Col 3: Active Plant Jobs (2x1 vertical) */}
+            <BentoBlock size="2x1" interactive={false} reveal>
+              <div className="flex items-center justify-between gap-2">
+                <BlockLabel>Active plant jobs</BlockLabel>
+                <span className="text-[11px] text-[var(--ink-soft)]">{jobs.length} shown</span>
+              </div>
+              <div className="mt-2 min-h-0 flex-1 overflow-y-auto custom-scroll">
+                <table className="w-full table-fixed text-[11px]">
+                  <colgroup>
+                    <col />
+                    <col className="w-20" />
+                    <col className="w-16" />
+                  </colgroup>
+                  <thead className="sticky top-0 bg-[var(--surface)]">
+                    <tr className="text-[10px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
+                      <th className="pb-1.5 text-left font-medium">Job</th>
+                      <th className="pb-1.5 text-center font-medium">Dept</th>
+                      <th className="pb-1.5 text-right font-medium">Due</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--line)]">
+                    {jobs.length === 0 ? (
+                      <tr><td colSpan={3} className="py-4 text-[var(--ink-muted)]">No jobs in this range</td></tr>
+                    ) : jobs.map((job) => (
+                      <tr key={job.id}>
+                        <td className="py-1.5 pr-2">
+                          <Link
+                            to={`/production?job=${job.id}`}
+                            className="block truncate font-medium text-[var(--ink)] hover:text-[var(--scheme)]"
+                            title={job.product_name || "Job"}
+                          >
+                            {job.product_name || "Job"}
+                          </Link>
+                          <span className="block truncate text-[10px] capitalize text-[var(--ink-soft)]">
+                            {job.status.replaceAll("_", " ")}
+                          </span>
+                        </td>
+                        <td className="truncate px-1 py-1.5 text-center text-[var(--ink-muted)]">
+                          {departmentLabel(job.department) || "—"}
+                        </td>
+                        <td className="py-1.5 text-right text-[var(--ink-muted)]">{when(job.due_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </BentoBlock>
+
+            {/* Row 2 Col 1–2: Sales Orders (1x2 horizontal) */}
+            <BentoBlock size="1x2" interactive={false} reveal>
+              <div className="flex items-center justify-between gap-2">
+                <BlockLabel>Sales orders</BlockLabel>
+                <span className="text-[11px] text-[var(--ink-soft)]">{orders.length} in range</span>
+              </div>
+              <div className="mt-2 min-h-0 flex-1 overflow-y-auto custom-scroll">
+                <table className="w-full table-fixed text-[11px]">
+                  <thead className="sticky top-0 bg-[var(--surface)]">
+                    <tr className="text-[10px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
+                      <th className="pb-1 text-left font-medium">Order</th>
+                      <th className="pb-1 text-left font-medium">Who</th>
+                      <th className="pb-1 text-left font-medium">Where</th>
+                      <th className="pb-1 text-right font-medium">When</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--line)]">
+                    {orders.length === 0 ? (
+                      <tr><td colSpan={4} className="py-3 text-[var(--ink-muted)]">No orders in this range</td></tr>
+                    ) : orders.map((row) => (
+                      <tr key={row.id}>
+                        <td className="truncate py-1.5 pr-2 text-[var(--ink)]">
+                          <Link to="/sales" className="hover:text-[var(--scheme)]">{row.label}</Link>
+                        </td>
+                        <td className="truncate py-1.5 pr-2 text-[var(--ink-muted)]">{row.customer_name}</td>
+                        <td className="truncate py-1.5 pr-2 text-[var(--ink-muted)]">{row.place}</td>
+                        <td className="py-1.5 text-right text-[var(--ink-muted)]">{when(row.created_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </BentoBlock>
+
+            {/* Row 3 Col 1: Scrap Total (1x1 horizontal) */}
+            <BentoBlock size="1x1" interactive={false} reveal>
+              <BlockLabel>Scrap overview</BlockLabel>
+              <div className="mt-2 flex items-baseline justify-between gap-2">
+                <p className="text-2xl font-medium tabular-nums text-[var(--ink)]">{compact(scrapTotal)}</p>
+                <p className="text-xs text-[var(--ink-muted)]">After scrap {compact(goodTotal)}</p>
+              </div>
+              <div className="mt-auto space-y-1.5">
+                <WasteMark good={goodTotal} scrap={scrapTotal} />
+                <p className="text-[11px] text-[var(--ink-soft)]">
+                  {goodTotal + scrapTotal > 0 ? `${Math.round((scrapTotal / (goodTotal + scrapTotal)) * 100)}% wasted overall` : "No floor lines in this range"}
+                </p>
+              </div>
+            </BentoBlock>
+
+            {/* Row 3 Col 2: Department Scrap Allowance Status (1x1 horizontal) */}
+            <BentoBlock size="1x1" interactive={false} reveal>
+              <BlockLabel>Scrap vs standard</BlockLabel>
+              <div className="mt-2.5 grid grid-cols-2">
+                <div>
+                  <p className="text-[11px] text-[var(--ink-soft)]">Over allowance</p>
+                  <p className={cn("text-2xl font-medium tabular-nums", overAllowance > 0 ? "money-down" : "text-[var(--ink)]")}>
+                    {overAllowance}
+                  </p>
+                </div>
+                <div className="border-l border-[var(--line)] pl-4">
+                  <p className="text-[11px] text-[var(--ink-soft)]">Within / under</p>
+                  <p className="money-up text-2xl font-medium tabular-nums">{underOrOn}</p>
+                </div>
+              </div>
+              <p className="mt-auto text-[11px] text-[var(--ink-soft)]">
+                {departments.length} floor departments tracked
+              </p>
+            </BentoBlock>
+
+            {/* Row 3 Col 3: Inventory Totals (1x1 horizontal — fixes invisible text-white counters) */}
+            <BentoBlock size="1x1" interactive={false} reveal>
+              <BlockLabel>Inventory totals</BlockLabel>
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                <div>
+                  <p className="text-[11px] text-[var(--ink-soft)]">Raw stock</p>
+                  <p className="mt-1 text-xl font-medium tabular-nums text-[var(--ink)]">{rawCount}</p>
+                </div>
+                <div className="border-l border-[var(--line)] pl-3">
+                  <p className="text-[11px] text-[var(--ink-soft)]">Products</p>
+                  <p className="mt-1 text-xl font-medium tabular-nums text-[var(--ink)]">{productCount}</p>
+                </div>
+                <div className="border-l border-[var(--line)] pl-3">
+                  <p className="text-[11px] text-[var(--ink-soft)]">Recorded</p>
+                  <p className="mt-1 text-xl font-medium tabular-nums text-[var(--ink)]">{rawCount + productCount}</p>
+                </div>
+              </div>
+              <p className="mt-auto text-[11px] text-[var(--ink-soft)]">
+                Live balance SKUs & materials
+              </p>
+            </BentoBlock>
+          </div>
+
+          {/* Smooth height-auto disclosure for Past Due breakdown */}
+          <AccordionReveal open={pastOpen} flashKey={pastOpen ? "past-open" : ""}>
+            <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-3">
+                <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)] uppercase">Past due & payables breakdown</p>
+                <div className="flex flex-wrap items-center gap-4">
+                  <Link to="/sales" className="font-medium text-[var(--ink)] hover:text-[var(--scheme)]">
+                    Unpaid invoices: {planner?.unpaid_count ?? 0}
+                    {money && planner?.unpaid_total != null ? <span className="money-figure ml-2 text-xs">{rupees(planner.unpaid_total)}</span> : null}
+                  </Link>
+                  {seesWages && visibleWage != null ? (
+                    <span className="text-[var(--ink-muted)]">
+                      Wage owed this month <span className="money-figure ml-1 text-xs">{rupees(visibleWage)}</span>
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {lateJobs.length === 0 ? <li className="text-[var(--ink-muted)]">No late jobs in this range.</li> : null}
+                {lateJobs.map((job) => (
+                  <li key={job.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--line)] bg-[var(--surface-2)]/60 px-3 py-2">
+                    <Link to={`/production?job=${job.id}`} className="font-medium text-[var(--ink)] hover:text-[var(--scheme)]">
+                      {job.product_name || "Job"}
+                    </Link>
+                    <span className="text-[var(--ink-muted)]">
+                      {departmentLabel(job.current_operation_name) || job.status} · Due {when(job.due_at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </section>
-          </div>
+          </AccordionReveal>
 
-      {/* Current Stock Levels Table */}
-      <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">
-        <div className="grid items-center gap-3 border-b border-gray-100 bg-gray-50/75 px-5 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-          <div className="flex items-center gap-2">
-            <Layers className="size-4 text-green-600" />
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-700">
-              Current Plant Inventory Balances
-            </span>
-          </div>
-          <div className="flex items-end justify-center gap-10 text-center text-white">
+          {/* Progressive disclosure view switch per AGENTS.md */}
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="text-[11px] font-medium tracking-[0.4px]">Raw stock</p>
-              <p className="mt-1 text-sm font-medium tabular-nums">{rawCount}</p>
+              <h2 className="text-base font-medium tracking-tight text-[var(--ink)]">Detailed breakdowns</h2>
+              <p className="text-xs text-[var(--ink-soft)]">Focus on one report table or scan all sections together.</p>
             </div>
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.4px]">Product stock</p>
-              <p className="mt-1 text-sm font-medium tabular-nums">{productCount}</p>
-            </div>
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.4px]">Recorded</p>
-              <p className="mt-1 text-sm font-medium tabular-nums">{rawCount + productCount}</p>
-            </div>
-          </div>
-          <label className="flex items-center gap-2 sm:justify-self-end">
-            <span className="text-[11px] font-medium tracking-[0.4px] text-gray-500">Search</span>
-            <input
-              value={stockQuery}
-              onChange={(event) => setStockQuery(event.target.value)}
-              placeholder="Item name"
-              className="h-10 w-44 rounded-md border border-gray-200 bg-white px-3 text-sm text-[#0a0b0d]"
-            />
-          </label>
-        </div>
-        <div className="overflow-x-auto">
-          <Table bare>
-            <TableHeader className="bg-gray-50/50">
-              <TableRow className="border-gray-100">
-                <TableHead className="text-xs font-bold text-gray-700">Item Name</TableHead>
-                <TableHead className="p-0 text-xs font-bold text-gray-700">
-                  <button
-                    ref={kindButtonRef}
-                    type="button"
-                    className="flex h-11 w-full items-center justify-center gap-1 px-4 uppercase"
-                    aria-expanded={kindMenu}
-                    onClick={() => {
-                      const rect = kindButtonRef.current?.getBoundingClientRect()
-                      if (rect) setKindMenuBox({ top: rect.bottom + 8, left: Math.min(Math.max(8, rect.left), window.innerWidth - 216) })
-                      setKindMenu((open) => !open)
-                    }}
-                  >
-                    Category{kindPins.length > 0 ? ` · ${kindPins.length}` : ""}
-                    <ChevronDown className="size-3.5" />
-                  </button>
-                  {kindMenu ? createPortal(
-                    <div
-                      ref={kindMenuRef}
-                      className="pop-grow fixed z-50 w-52 rounded-md border border-[var(--line)] bg-[var(--surface-3)] p-3 text-left normal-case"
-                      style={{ top: kindMenuBox.top, left: kindMenuBox.left, transformOrigin: "top left" }}
-                    >
-                      <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Show these on top</p>
-                      <div className="mt-2 grid gap-1.5">
-                        {["product", "raw_material"].map((tag) => (
-                          <button key={tag} type="button" className="flex items-center justify-between gap-2" onClick={() => toggleKindPin(tag)}>
-                            <span className="inline-block rounded-md border border-gray-200 bg-gray-100/70 px-2 py-0.5 text-xs font-medium capitalize text-[#0a0b0d]">
-                              {tag === "product" ? "Product" : "Raw material"}
-                            </span>
-                            {kindPins.includes(tag) ? <Check className="size-3.5 text-[var(--scheme)]" /> : <span className="size-3.5" />}
-                          </button>
-                        ))}
-                      </div>
-                    </div>,
-                    document.body,
-                  ) : null}
-                </TableHead>
-                <TableHead className="text-center text-xs font-bold text-gray-700">Physical On Hand</TableHead>
-                <TableHead className="text-center text-xs font-bold text-gray-700">Allocated / Held</TableHead>
-                <TableHead className="text-center text-xs font-bold text-gray-700">Free / Available</TableHead>
-                <TableHead className="p-0 text-center text-xs font-bold text-gray-700">
-                  <button
-                    ref={statusButtonRef}
-                    type="button"
-                    className="flex h-11 w-full items-center justify-center gap-1 px-4 uppercase"
-                    aria-expanded={statusMenu}
-                    onClick={() => {
-                      const rect = statusButtonRef.current?.getBoundingClientRect()
-                      if (rect) setStatusMenuBox({ top: rect.bottom + 8, left: Math.min(Math.max(8, rect.left), window.innerWidth - 248) })
-                      setStatusMenu((open) => !open)
-                    }}
-                  >
-                    Status{statusPins.length > 0 ? ` · ${statusPins.length}` : ""}
-                    <ChevronDown className="size-3.5" />
-                  </button>
-                  {statusMenu ? createPortal(
-                    <div
-                      ref={statusMenuRef}
-                      className="pop-grow fixed z-50 w-60 rounded-md border border-[var(--line)] bg-[var(--surface-3)] p-3 text-left normal-case"
-                      style={{ top: statusMenuBox.top, left: statusMenuBox.left, transformOrigin: "top left" }}
-                    >
-                      <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Show these on top</p>
-                      <div className="mt-2 grid gap-1.5">
-                        {statusChoices.length === 0 ? <p className="text-xs text-[var(--ink-muted)]">No tags in this list.</p> : null}
-                        {statusChoices.map((tag) => (
-                          <button key={tag} type="button" className="flex items-center justify-between gap-2" onClick={() => toggleStatusPin(tag)}>
-                            <StatusBadge
-                              status={tag === "being_manufactured" ? "manufactured" : tag === "low" ? "low_stock" : tag}
-                              label={statusLabel(tag)}
-                            />
-                            {statusPins.includes(tag) ? <Check className="size-3.5 text-[var(--scheme)]" /> : <span className="size-3.5" />}
-                          </button>
-                        ))}
-                      </div>
-                    </div>,
-                    document.body,
-                  ) : null}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visibleStock.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-xs text-gray-500">
-                    No inventory records found.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                visibleStock.map((row) => (
-                  <TableRow key={`${row.kind}-${row.id ?? row.name}`} className="border-gray-100 hover:bg-gray-50/80">
-                    <TableCell className="font-semibold text-gray-900">{row.name}</TableCell>
-                    <TableCell className="text-center">
-                      <span className="inline-block rounded-md border border-gray-200 bg-gray-100/70 px-2 py-0.5 text-xs font-medium capitalize text-[#0a0b0d]">
-                        {row.kind === "product" ? "Product" : "Raw material"}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-center font-medium text-gray-700">{row.on_hand}</TableCell>
-                    <TableCell className="text-center font-semibold text-amber-700">
-                      <button
-                        type="button"
-                        className={cn(
-                          "tabular-nums",
-                          Number(row.held) > 0 && "cursor-pointer underline decoration-dotted decoration-amber-700/80 underline-offset-4",
-                        )}
-                        disabled={!row.id || Number(row.held) <= 0}
-                        onClick={(event) => openHolds(row, event.currentTarget)}
-                      >
-                        {row.held}
-                      </button>
-                    </TableCell>
-                    <TableCell className="text-center font-bold text-green-700">{row.available}</TableCell>
-                    <TableCell className="text-center">
-                      <StockStatus status={row.status} />
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </div>
-      </div>
-
-      <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-gray-50/75 px-5 py-3.5">
-          <button
-            type="button"
-            className="inline-flex h-10 items-center gap-2 rounded-md text-xs font-bold uppercase tracking-wider text-gray-700"
-            aria-expanded={ledgerOpen}
-            onClick={() => setLedgerOpen((open) => !open)}
-          >
-            <History className="size-4 text-green-600" />
-            Audit Stock Ledger & Traceability
-            <ChevronDown className={cn("size-3.5 transition-transform", ledgerOpen && "rotate-180")} />
-          </button>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2">
-              <span className="text-[11px] font-medium tracking-[0.4px] text-gray-500">Range</span>
+            <label className="grid gap-1">
+              <span className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Section</span>
               <select
-                value={ledgerSpan}
-                onChange={(event) => setLedgerSpan(event.target.value as LedgerSpan)}
-                className="h-10 rounded-md border border-gray-200 bg-white px-2 text-sm text-[#0a0b0d]"
+                aria-label="Filter report section"
+                value={sectionView}
+                onChange={(event) => setSectionView(event.target.value as ReportSection)}
+                className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)]"
               >
-                <option value="days30">Last 30 days</option>
-                <option value="today">Today</option>
-                <option value="yesterday">Yesterday</option>
-                <option value="month">This month</option>
-                <option value="day">One day</option>
-                <option value="range">Date range</option>
+                <option value="all">All sections</option>
+                <option value="scrap">Scrap by department</option>
+                <option value="inventory">Inventory balances</option>
+                <option value="ledger">Audit stock ledger</option>
               </select>
             </label>
-            {ledgerSpan === "day" ? (
-              <input
-                type="date"
-                aria-label="Ledger day"
-                value={ledgerFrom}
-                onChange={(event) => setLedgerFrom(event.target.value)}
-                className="h-10 rounded-md border border-gray-200 bg-white px-2 text-sm text-[#0a0b0d]"
-              />
-            ) : null}
-            {ledgerSpan === "range" ? (
-              <>
-                <input
-                  type="date"
-                  aria-label="From"
-                  value={ledgerFrom}
-                  onChange={(event) => setLedgerFrom(event.target.value)}
-                  className="h-10 rounded-md border border-gray-200 bg-white px-2 text-sm text-[#0a0b0d]"
-                />
-                <input
-                  type="date"
-                  aria-label="To"
-                  value={ledgerTo}
-                  onChange={(event) => setLedgerTo(event.target.value)}
-                  className="h-10 rounded-md border border-gray-200 bg-white px-2 text-sm text-[#0a0b0d]"
-                />
-              </>
-            ) : null}
           </div>
-        </div>
-        {ledgerOpen ? (
-        <div ref={ledgerBodyRef} className="max-h-96 overflow-auto">
-          <Table bare>
-            <TableHeader className="sticky top-0 z-10 bg-gray-50">
-              <TableRow className="border-gray-100">
-                <TableHead className="text-xs font-bold text-gray-700">Timestamp</TableHead>
-                <ColumnPin
-                  label="Item / Note"
-                  align="center"
-                  width={240}
-                  open={noteMenu}
-                  choices={noteChoices}
-                  pins={notePins}
-                  box={noteBox}
-                  buttonRef={noteButtonRef}
-                  menuRef={noteMenuRef}
-                  onOpen={setNoteMenu}
-                  onPlace={setNoteBox}
-                  onToggle={(id) => togglePin(id, setNotePins)}
-                />
-                <ColumnPin
-                  label="Qty Delta"
-                  align="center"
-                  width={176}
-                  open={deltaMenu}
-                  choices={[{ id: "positive", label: "Positive" }, { id: "negative", label: "Negative" }]}
-                  pins={deltaPins}
-                  box={deltaBox}
-                  buttonRef={deltaButtonRef}
-                  menuRef={deltaMenuRef}
-                  onOpen={setDeltaMenu}
-                  onPlace={setDeltaBox}
-                  onToggle={(id) => togglePin(id, setDeltaPins)}
-                />
-                <ColumnPin
-                  label="Event Reason"
-                  align="center"
-                  width={240}
-                  open={reasonMenu}
-                  choices={reasonChoices}
-                  pins={reasonPins}
-                  box={reasonBox}
-                  buttonRef={reasonButtonRef}
-                  menuRef={reasonMenuRef}
-                  onOpen={setReasonMenu}
-                  onPlace={setReasonBox}
-                  onToggle={(id) => togglePin(id, setReasonPins)}
-                />
-              </TableRow>
-              <TableRow className="hover:bg-transparent">
-                <TableHead colSpan={4} className="h-7 px-4 text-center text-[11px] font-medium normal-case tracking-normal text-gray-500">
-                  {ledgerMark || "—"}
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {orderedMovements.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="py-8 text-center text-xs text-gray-500">
-                    No stock movements logged yet.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                orderedMovements.map((row, index) => {
-                  const isNegative = Number(row.quantity) < 0
-                  const stampKey = `${row.created_at}-${index}`
-                  const group = ledgerGroup(row.created_at)
-                  return (
-                    <TableRow key={stampKey} data-bucket={group} className="border-gray-100 hover:bg-gray-50/80">
-                      <TableCell>
+
+          {showScrap ? (
+            <section className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+              <div className="border-b border-[var(--line)] bg-[var(--surface-2)] px-5 py-3.5">
+                <BlockLabel>Scrap by department</BlockLabel>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] table-fixed text-xs">
+                  <thead className="border-b border-[var(--line)] bg-[var(--surface-2)]/60">
+                    <tr className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
+                      <th className="px-4 py-3 text-left font-medium">Department</th>
+                      <th className="w-20 px-4 py-3 text-center font-medium">%</th>
+                      <th className="w-32 px-4 py-3 text-center font-medium">Scrap</th>
+                      <th className="w-28 px-4 py-3 text-center font-medium">After scrap</th>
+                      <th className="w-28 px-4 py-3 text-right font-medium">Allowance</th>
+                      <th className="px-4 py-3 text-left font-medium">People</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--line)]">
+                    {departments.length === 0 ? (
+                      <tr><td colSpan={6} className="px-4 py-6 text-center text-[var(--ink-muted)]">No departments</td></tr>
+                    ) : departments.map((row) => {
+                      const scrap = Number(row.scrap || 0)
+                      const allowance = Number(row.allowance || 0)
+                      const tone = scrap > allowance ? "money-down" : scrap < allowance ? "money-up" : "text-[var(--ink-muted)]"
+                      const verdict = scrap > allowance ? "Over" : scrap < allowance ? "Under" : "On allowance"
+                      return (
+                        <tr key={row.name} className="align-top hover:bg-[var(--hover)]">
+                          <td className="px-4 py-3 font-medium text-[var(--ink)]">{departmentLabel(row.name)}</td>
+                          <td className="px-4 py-3 text-center tabular-nums text-[var(--ink-muted)]">{compact(row.percent)}</td>
+                          <td className="px-4 py-3 text-center tabular-nums">
+                            <span className={tone}>{compact(row.scrap)}</span>
+                            <span className={cn("ml-1.5 text-[11px]", tone)}>{verdict}</span>
+                          </td>
+                          <td className="px-4 py-3 text-center tabular-nums text-[var(--ink)]">{compact(row.good_after)}</td>
+                          <td className="px-4 py-3 text-right tabular-nums text-[var(--ink-muted)]">{compact(row.allowance)}</td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-start gap-2">
+                              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-2)] text-[10px] font-medium text-[var(--ink-muted)]">
+                                {row.people.length}
+                              </span>
+                              <ul className="min-w-0 space-y-0.5">
+                                {row.people.length === 0 ? <li className="text-[var(--ink-muted)]">Nobody assigned</li> : null}
+                                {row.people.map((person) => (
+                                  <li key={person.name} className="truncate text-[var(--ink)]">
+                                    {person.name}
+                                    <span className="text-[var(--ink-muted)]"> · {compact(person.good)} good · {compact(person.scrap)} scrap</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+
+          {showInventory ? (
+            <section className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface-2)] px-5 py-3.5">
+                <div className="flex items-center gap-2">
+                  <Layers className="size-4 text-[var(--scheme)]" />
+                  <span className="text-xs font-medium uppercase tracking-[0.4px] text-[var(--ink)]">
+                    Current Plant Inventory Balances
+                  </span>
+                </div>
+                <label className="flex items-center gap-2">
+                  <span className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Search</span>
+                  <input
+                    value={stockQuery}
+                    onChange={(event) => setStockQuery(event.target.value)}
+                    placeholder="Item name"
+                    className="h-10 w-48 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)]"
+                  />
+                </label>
+              </div>
+              <div className="overflow-x-auto">
+                <Table bare>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Item Name</TableHead>
+                      <TableHead className="p-0">
                         <button
+                          ref={kindButtonRef}
                           type="button"
-                          className="text-left text-xs text-gray-500 font-mono"
-                          aria-pressed={openStamp === stampKey}
-                          onClick={() => setOpenStamp((current) => current === stampKey ? null : stampKey)}
+                          className="flex h-11 w-full items-center justify-center gap-1 px-4 text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)] uppercase hover:text-[var(--ink)]"
+                          aria-expanded={kindMenu}
+                          onClick={() => {
+                            const rect = kindButtonRef.current?.getBoundingClientRect()
+                            if (rect) setKindMenuBox({ top: rect.bottom + 8, left: Math.min(Math.max(8, rect.left), window.innerWidth - 216) })
+                            setKindMenu((open) => !open)
+                          }}
                         >
-                          {openStamp === stampKey ? row.created_at : when(row.created_at)}
+                          Category{kindPins.length > 0 ? ` · ${kindPins.length}` : ""}
+                          <ChevronDown className={cn("size-3.5 transition-transform duration-150", kindMenu && "rotate-180")} />
                         </button>
-                      </TableCell>
-                      <TableCell className="text-center font-medium text-gray-900">{row.note || row.reason}</TableCell>
-                      <TableCell className="text-center">
-                        <span
-                          className={cn(
-                            "inline-block rounded-md px-2 py-0.5 text-xs font-bold",
-                            isNegative
-                              ? "tone tone-rose"
-                              : "tone tone-emerald",
-                          )}
+                        {kindMenu ? createPortal(
+                          <div
+                            ref={kindMenuRef}
+                            className="pop-grow fixed z-50 w-52 rounded-md border border-[var(--line-strong)] bg-[var(--surface-3)] p-3 text-left normal-case"
+                            style={{ top: kindMenuBox.top, left: kindMenuBox.left, transformOrigin: "top left" }}
+                          >
+                            <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Show these on top</p>
+                            <div className="mt-2 grid gap-1">
+                              {["product", "raw_material"].map((tag) => {
+                                const pinned = kindPins.includes(tag)
+                                return (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    className="flex min-h-8 items-center justify-between gap-2 rounded-md px-2 hover:bg-[var(--hover)]"
+                                    onClick={() => toggleKindPin(tag)}
+                                  >
+                                    <span className="inline-block rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 text-xs font-medium capitalize text-[var(--ink)]">
+                                      {tag === "product" ? "Product" : "Raw material"}
+                                    </span>
+                                    <BlurIconSwap swapKey={pinned ? "on" : "off"}>
+                                      {pinned ? <Check className="size-3.5 text-[var(--scheme)]" /> : <span className="size-3.5" />}
+                                    </BlurIconSwap>
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          </div>,
+                          document.body,
+                        ) : null}
+                      </TableHead>
+                      <TableHead className="text-center">Physical On Hand</TableHead>
+                      <TableHead className="text-center">Allocated / Held</TableHead>
+                      <TableHead className="text-center">Free / Available</TableHead>
+                      <TableHead className="p-0 text-center">
+                        <button
+                          ref={statusButtonRef}
+                          type="button"
+                          className="flex h-11 w-full items-center justify-center gap-1 px-4 text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)] uppercase hover:text-[var(--ink)]"
+                          aria-expanded={statusMenu}
+                          onClick={() => {
+                            const rect = statusButtonRef.current?.getBoundingClientRect()
+                            if (rect) setStatusMenuBox({ top: rect.bottom + 8, left: Math.min(Math.max(8, rect.left), window.innerWidth - 248) })
+                            setStatusMenu((open) => !open)
+                          }}
                         >
-                          {isNegative ? "" : "+"}
-                          {row.quantity}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <span className="inline-block rounded-md border border-gray-200 bg-gray-100/70 px-2 py-0.5 text-xs font-medium capitalize text-[#0a0b0d]">
-                          {row.reason.replaceAll("_", " ")}
-                        </span>
-                      </TableCell>
+                          Status{statusPins.length > 0 ? ` · ${statusPins.length}` : ""}
+                          <ChevronDown className={cn("size-3.5 transition-transform duration-150", statusMenu && "rotate-180")} />
+                        </button>
+                        {statusMenu ? createPortal(
+                          <div
+                            ref={statusMenuRef}
+                            className="pop-grow fixed z-50 w-60 rounded-md border border-[var(--line-strong)] bg-[var(--surface-3)] p-3 text-left normal-case"
+                            style={{ top: statusMenuBox.top, left: statusMenuBox.left, transformOrigin: "top left" }}
+                          >
+                            <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Show these on top</p>
+                            <div className="mt-2 grid gap-1">
+                              {statusChoices.length === 0 ? <p className="text-xs text-[var(--ink-muted)]">No tags in this list.</p> : null}
+                              {statusChoices.map((tag) => {
+                                const pinned = statusPins.includes(tag)
+                                return (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    className="flex min-h-8 items-center justify-between gap-2 rounded-md px-2 hover:bg-[var(--hover)]"
+                                    onClick={() => toggleStatusPin(tag)}
+                                  >
+                                    <StatusBadge
+                                      status={tag === "being_manufactured" ? "manufactured" : tag === "low" ? "low_stock" : tag}
+                                      label={statusLabel(tag)}
+                                    />
+                                    <BlurIconSwap swapKey={pinned ? "on" : "off"}>
+                                      {pinned ? <Check className="size-3.5 text-[var(--scheme)]" /> : <span className="size-3.5" />}
+                                    </BlurIconSwap>
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          </div>,
+                          document.body,
+                        ) : null}
+                      </TableHead>
                     </TableRow>
-                  )
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
-        ) : null}
-      </div>
-      {holdsFor ? createPortal(
-        <div
-          ref={holdMenuRef}
-          className="pop-grow fixed z-50 w-72 rounded-md border border-[var(--line)] bg-[var(--surface-3)] p-3 text-left"
-          style={{ top: holdBox.top, left: holdBox.left, transformOrigin: "top left" }}
-        >
-          <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Held for {holdsFor.name}</p>
-          {holdsError ? <p className="mt-2 text-xs text-[#fda4af]">{holdsError}</p> : null}
-          {holdsLoading ? <p className="mt-2 text-xs text-[var(--ink-muted)]">Looking up the holds.</p> : null}
-          {!holdsLoading && holds.length === 0 && !holdsError ? <p className="mt-2 text-xs text-[var(--ink-muted)]">Nothing is holding this stock.</p> : null}
-          <ul className="mt-2 space-y-1.5">
-            {holds.map((hold, index) => (
-              <li key={`${hold.kind}-${hold.label}-${index}`} className="flex items-center justify-between gap-2 text-xs">
-                <span className="min-w-0 truncate text-[var(--ink)]">{hold.label}</span>
-                <span className="flex shrink-0 items-center gap-2">
-                  <span className="font-semibold text-amber-700">{hold.quantity}</span>
-                  {hold.to ? <Link className="font-medium text-[var(--scheme)]" to={hold.to} onClick={() => setHoldsFor(null)}>Open</Link> : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>,
-        document.body,
-      ) : null}
-      </>
+                  </TableHeader>
+                  <TableBody>
+                    {visibleStock.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={6} className="py-8 text-center text-xs text-[var(--ink-muted)]">
+                          No inventory records found.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      visibleStock.map((row) => {
+                        const heldPositive = Number(row.held) > 0 && Boolean(row.id)
+                        return (
+                          <TableRow key={`${row.kind}-${row.id ?? row.name}`}>
+                            <TableCell className="font-medium text-[var(--ink)]">{row.name}</TableCell>
+                            <TableCell className="text-center">
+                              <span className="inline-block rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 text-xs font-medium capitalize text-[var(--ink-muted)]">
+                                {row.kind === "product" ? "Product" : "Raw material"}
+                              </span>
+                            </TableCell>
+                            <TableCell className="text-center font-medium tabular-nums text-[var(--ink-muted)]">{row.on_hand}</TableCell>
+                            <TableCell className="text-center">
+                              {heldPositive ? (
+                                <button
+                                  type="button"
+                                  className="tone tone-amber inline-flex min-h-8 min-w-12 items-center justify-center rounded-md px-2.5 text-xs font-medium tabular-nums hover:opacity-90"
+                                  onClick={(event) => openHolds(row, event.currentTarget)}
+                                >
+                                  {row.held}
+                                </button>
+                              ) : (
+                                <span className="tabular-nums text-[var(--ink-soft)]">{row.held}</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-center font-medium tabular-nums text-[var(--ink)]">{row.available}</TableCell>
+                            <TableCell className="text-center">
+                              <StockStatus status={row.status} />
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </section>
+          ) : null}
+
+          {showLedger ? (
+            <section className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface-2)] px-5 py-3.5">
+                <button
+                  type="button"
+                  className="inline-flex h-10 items-center gap-2 rounded-md px-1 text-xs font-medium uppercase tracking-[0.4px] text-[var(--ink)] hover:text-[var(--scheme)]"
+                  aria-expanded={ledgerExpanded}
+                  onClick={() => setLedgerOpen((open) => !open)}
+                >
+                  <History className="size-4 text-[var(--scheme)]" />
+                  Audit Stock Ledger & Traceability
+                  <BlurIconSwap swapKey={ledgerExpanded ? "open" : "closed"}>
+                    <ChevronDown className={cn("size-3.5 transition-transform duration-150", ledgerExpanded && "rotate-180")} />
+                  </BlurIconSwap>
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2">
+                    <span className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Range</span>
+                    <select
+                      value={ledgerSpan}
+                      onChange={(event) => setLedgerSpan(event.target.value as LedgerSpan)}
+                      className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+                    >
+                      <option value="days30">Last 30 days</option>
+                      <option value="today">Today</option>
+                      <option value="yesterday">Yesterday</option>
+                      <option value="month">This month</option>
+                      <option value="day">One day</option>
+                      <option value="range">Date range</option>
+                    </select>
+                  </label>
+                  {ledgerSpan === "day" ? (
+                    <input
+                      type="date"
+                      aria-label="Ledger day"
+                      value={ledgerFrom}
+                      onChange={(event) => setLedgerFrom(event.target.value)}
+                      className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+                    />
+                  ) : null}
+                  {ledgerSpan === "range" ? (
+                    <>
+                      <input
+                        type="date"
+                        aria-label="From"
+                        value={ledgerFrom}
+                        onChange={(event) => setLedgerFrom(event.target.value)}
+                        className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+                      />
+                      <input
+                        type="date"
+                        aria-label="To"
+                        value={ledgerTo}
+                        onChange={(event) => setLedgerTo(event.target.value)}
+                        className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm text-[var(--ink)]"
+                      />
+                    </>
+                  ) : null}
+                </div>
+              </div>
+              <AccordionReveal open={ledgerExpanded} flashKey={ledgerExpanded ? "ledger-open" : ""}>
+                <div ref={ledgerBodyRef} className="max-h-96 overflow-auto custom-scroll">
+                  <Table bare>
+                    <TableHeader className="sticky top-0 z-10 bg-[var(--surface-2)]">
+                      <TableRow>
+                        <TableHead>Timestamp</TableHead>
+                        <ColumnPin
+                          label="Item / Note"
+                          align="center"
+                          width={240}
+                          open={noteMenu}
+                          choices={noteChoices}
+                          pins={notePins}
+                          box={noteBox}
+                          buttonRef={noteButtonRef}
+                          menuRef={noteMenuRef}
+                          onOpen={setNoteMenu}
+                          onPlace={setNoteBox}
+                          onToggle={(id) => togglePin(id, setNotePins)}
+                        />
+                        <ColumnPin
+                          label="Qty Delta"
+                          align="center"
+                          width={176}
+                          open={deltaMenu}
+                          choices={[{ id: "positive", label: "Positive" }, { id: "negative", label: "Negative" }]}
+                          pins={deltaPins}
+                          box={deltaBox}
+                          buttonRef={deltaButtonRef}
+                          menuRef={deltaMenuRef}
+                          onOpen={setDeltaMenu}
+                          onPlace={setDeltaBox}
+                          onToggle={(id) => togglePin(id, setDeltaPins)}
+                        />
+                        <ColumnPin
+                          label="Event Reason"
+                          align="center"
+                          width={240}
+                          open={reasonMenu}
+                          choices={reasonChoices}
+                          pins={reasonPins}
+                          box={reasonBox}
+                          buttonRef={reasonButtonRef}
+                          menuRef={reasonMenuRef}
+                          onOpen={setReasonMenu}
+                          onPlace={setReasonBox}
+                          onToggle={(id) => togglePin(id, setReasonPins)}
+                        />
+                      </TableRow>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead colSpan={4} className="h-7 px-4 text-center text-[11px] font-medium normal-case tracking-normal text-[var(--ink-soft)]">
+                          {ledgerMark || "—"}
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {orderedMovements.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={4} className="py-8 text-center text-xs text-[var(--ink-muted)]">
+                            No stock movements logged yet.
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        orderedMovements.map((row, index) => {
+                          const isNegative = Number(row.quantity) < 0
+                          const stampKey = `${row.created_at}-${index}`
+                          const group = ledgerGroup(row.created_at)
+                          return (
+                            <TableRow key={stampKey} data-bucket={group}>
+                              <TableCell>
+                                <button
+                                  type="button"
+                                  className="-ml-2 inline-flex min-h-8 items-center rounded-md px-2 text-left font-mono text-xs text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
+                                  aria-pressed={openStamp === stampKey}
+                                  onClick={() => setOpenStamp((current) => current === stampKey ? null : stampKey)}
+                                >
+                                  {openStamp === stampKey ? row.created_at : when(row.created_at)}
+                                </button>
+                              </TableCell>
+                              <TableCell className="text-center font-medium text-[var(--ink)]">{row.note || row.reason}</TableCell>
+                              <TableCell className="text-center">
+                                <span
+                                  className={cn(
+                                    "inline-block rounded-md px-2 py-0.5 text-xs font-medium tabular-nums",
+                                    isNegative ? "tone tone-rose" : "tone tone-emerald",
+                                  )}
+                                >
+                                  {isNegative ? "" : "+"}
+                                  {row.quantity}
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-center">
+                                <span className="inline-block rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 text-xs font-medium capitalize text-[var(--ink-muted)]">
+                                  {row.reason.replaceAll("_", " ")}
+                                </span>
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </AccordionReveal>
+            </section>
+          ) : null}
+
+          {holdsFor ? createPortal(
+            <div
+              ref={holdMenuRef}
+              className="pop-grow fixed z-50 w-72 rounded-md border border-[var(--line-strong)] bg-[var(--surface-3)] p-3 text-left"
+              style={{ top: holdBox.top, left: holdBox.left, transformOrigin: "top left" }}
+            >
+              <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Held for {holdsFor.name}</p>
+              {holdsError ? <p className="mt-2 text-xs text-[var(--money-down)]">{holdsError}</p> : null}
+              {holdsLoading ? (
+                <div className="mt-2 space-y-2" role="status" aria-label="Loading holds">
+                  <Skeleton className="h-4 w-full" />
+                  <Skeleton className="h-4 w-5/6" />
+                  <Skeleton className="h-4 w-2/3" />
+                </div>
+              ) : null}
+              {!holdsLoading && holds.length === 0 && !holdsError ? (
+                <p className="mt-2 text-xs text-[var(--ink-muted)]">Nothing is holding this stock.</p>
+              ) : null}
+              <ul className="mt-2 space-y-1.5">
+                {holds.map((hold, index) => (
+                  <li key={`${hold.kind}-${hold.label}-${index}`} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="min-w-0 truncate text-[var(--ink)]">{hold.label}</span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="tone tone-amber rounded px-1.5 py-0.5 text-[11px] font-medium tabular-nums">{hold.quantity}</span>
+                      {hold.to ? <Link className="font-medium text-[var(--scheme)] hover:underline" to={hold.to} onClick={() => setHoldsFor(null)}>Open</Link> : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>,
+            document.body,
+          ) : null}
+        </>
       )}
     </div>
   )

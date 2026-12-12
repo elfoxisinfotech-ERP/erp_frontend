@@ -256,10 +256,26 @@ export const NAV: NavItem[] = [
   },
 ]
 
-export function navForPath(pathname: string) {
+export type NavMatch = NavItem & { sectionLabel?: string; sectionTo?: string }
+
+function sectionTarget(to: string): string | undefined {
+  if (to === "/accountant" || to === "/settings" || to === "/admin" || to === "/bom") return undefined
+  return to
+}
+
+export function navForPath(pathname: string): NavMatch | undefined {
   for (const item of NAV) {
     const child = item.children?.find((entry) => pathname === entry.to || pathname.startsWith(`${entry.to}/`))
-    if (child) return { ...item, to: child.to, label: child.label, shortLabel: child.label }
+    if (child) {
+      return {
+        ...item,
+        to: child.to,
+        label: child.label,
+        shortLabel: child.label,
+        sectionLabel: item.label,
+        sectionTo: sectionTarget(item.to),
+      }
+    }
     if (!item.children && (pathname === item.to || pathname.startsWith(`${item.to}/`))) return item
     if (pathname === item.to) return item
   }

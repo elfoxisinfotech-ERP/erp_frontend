@@ -87,7 +87,12 @@ export function DepartmentNowPage({ operationId }: { operationId?: string }) {
       <PageTitle
         title={departmentLabel(row?.name) || "Department"}
         hint="Start, done, scrap, or a problem. Nothing else."
-        crumbs={operationId ? [{ label: departmentLabel(row?.name) || "Department" }] : undefined}
+        crumbs={operationId
+          ? [
+              { label: "Operator station", to: "/staff" },
+              { label: departmentLabel(row?.name) || "Department" },
+            ]
+          : undefined}
       />
       {error ? <Notice variant="error">{error}</Notice> : null}
       {loading ? <PageLoading label="Loading the department" variant="cards" count={2} /> : null}

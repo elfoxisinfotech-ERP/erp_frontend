@@ -4,13 +4,46 @@ import { Link, useLocation } from "react-router-dom"
 import { AlertCircle, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Info, Search, AlertTriangle } from "lucide-react"
 
 import { Input } from "@/components/ui/input"
-import { navForPath } from "@/lib/nav"
+import { navForPath, type NavMatch } from "@/lib/nav"
 import { usePageChrome } from "@/lib/page-chrome"
 import { cn } from "@/lib/utils"
 
 export type PageGuideSection = { heading: string; items: { label: string; detail: string }[] }
 
-export type Crumb = { label: string; to?: string }
+export type Crumb = { label: string; to?: string; onClick?: () => void }
+
+function pageTrail(crumbs: Crumb[] | undefined, title: string, nav: NavMatch | undefined, pathname: string): Crumb[] {
+  if (crumbs) return crumbs
+  if (nav?.sectionLabel) {
+    const samePage = !nav.sectionTo || nav.sectionTo === pathname
+    return [{ label: nav.sectionLabel, to: samePage ? undefined : nav.sectionTo }, { label: title }]
+  }
+  const onLanding = Boolean(nav && pathname === nav.to)
+  if (!onLanding && nav && title && nav.label !== title) {
+    return [{ label: nav.label, to: nav.to }, { label: title }]
+  }
+  return [{ label: title }]
+}
+
+function CrumbControl({
+  crumb,
+  className,
+  children,
+}: {
+  crumb: Crumb
+  className: string
+  children: ReactNode
+}) {
+  if (crumb.onClick) {
+    return (
+      <button type="button" className={className} onClick={crumb.onClick}>
+        {children}
+      </button>
+    )
+  }
+  if (crumb.to) return <Link to={crumb.to} className={className}>{children}</Link>
+  return <span className={className}>{children}</span>
+}
 
 export function PageTitle({
   title,
@@ -35,12 +68,7 @@ export function PageTitle({
   const { pathname } = useLocation()
   const chrome = usePageChrome()
   const nav = navForPath(pathname)
-  const onLanding = Boolean(nav && pathname === nav.to)
-  const trail: Crumb[] = crumbs ?? (
-    !onLanding && nav && title && nav.label !== title
-      ? [{ label: nav.label, to: nav.to }, { label: title }]
-      : [{ label: title }]
-  )
+  const trail = pageTrail(crumbs, title, nav, pathname)
   const current = trail[trail.length - 1]?.label || title
   const parent = trail.length > 1 ? trail[trail.length - 2] : undefined
   const Mark = nav?.icon ?? Icon
@@ -117,14 +145,14 @@ export function PageTitle({
         <div className="min-w-0 flex-1">
           {!scrolled && (
             <div className="flex flex-wrap items-center gap-2">
-              {parent?.to ? (
-                <Link
-                  to={parent.to}
+              {parent && (parent.to || parent.onClick) ? (
+                <CrumbControl
+                  crumb={parent}
                   className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--line)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--hover)]"
                 >
                   <ArrowLeft className="size-3.5" />
                   Back
-                </Link>
+                </CrumbControl>
               ) : null}
               <nav aria-label="Page path" className="flex min-w-0 flex-wrap items-center gap-1">
                 {trail.map((crumb, index) => {
@@ -134,23 +162,23 @@ export function PageTitle({
                       {index > 0 ? <ChevronRight className="size-3.5 shrink-0 text-[var(--ink-soft)]" /> : null}
                       {last ? (
                         <h1 className="truncate text-xl font-bold tracking-tight text-[var(--ink)] sm:text-2xl">{crumb.label}</h1>
-                      ) : crumb.to ? (
-                        <Link to={crumb.to} className="truncate text-sm font-medium text-[var(--ink-soft)] hover:text-[var(--ink)] hover:underline">{crumb.label}</Link>
                       ) : (
-                        <span className="truncate text-sm font-medium text-[var(--ink-soft)]">{crumb.label}</span>
+                        <CrumbControl crumb={crumb} className="truncate text-sm font-medium text-[var(--ink-soft)] hover:text-[var(--ink)] hover:underline">
+                          {crumb.label}
+                        </CrumbControl>
                       )}
                     </span>
                   )
                 })}
               </nav>
               {badge && (
-                <span className="inline-flex shrink-0 items-center rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-medium tracking-tight text-gray-600 sm:text-xs">
+                <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--line)] bg-[var(--surface-2)] px-2.5 py-0.5 text-[11px] font-medium tracking-tight text-[var(--ink-muted)] sm:text-xs">
                   {badge}
                 </span>
               )}
             </div>
           )}
-          {hint && <p className="mt-0.5 text-xs font-medium text-gray-500 line-clamp-2 sm:line-clamp-none">{hint}</p>}
+          {hint && <p className="mt-0.5 text-xs font-normal text-[var(--ink-soft)] line-clamp-2 sm:line-clamp-none">{hint}</p>}
         </div>
       </div>
       {action && <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:w-auto">{action}</div>}
@@ -174,11 +202,11 @@ export function Field({
   return (
     <label className={cn("grid gap-1.5 text-sm", className)}>
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-gray-800 tracking-tight">
+        <span className="text-xs font-medium text-[var(--ink-muted)] tracking-tight">
           {label}
-          {required && <span className="ml-1 text-red-500">*</span>}
+          {required && <span className="ml-1 text-[var(--money-down)]">*</span>}
         </span>
-        {hint && <span className="text-[11px] font-mono text-gray-400">{hint}</span>}
+        {hint && <span className="text-[11px] font-mono text-[var(--ink-soft)]">{hint}</span>}
       </div>
       {children}
     </label>
@@ -463,13 +491,13 @@ export function StatCard({
   trend?: { text: string; positive?: boolean }
 }) {
   return (
-    <div className="interactive-card group flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6">
+    <div className="bento-block bento-block-static group flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 sm:p-6">
       <div className="min-w-0">
         <div className="flex items-start justify-between gap-3">
-          <p className="truncate text-xs font-medium tracking-wide text-[var(--ink-soft)] uppercase">{label}</p>
+          <p className="truncate text-xs font-medium tracking-[0.4px] text-[var(--ink-soft)] uppercase">{label}</p>
           {Icon && (
             <div className="grid size-8 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-muted)] transition-colors group-hover:border-[var(--scheme)]/40 group-hover:text-[var(--scheme)]">
-              <Icon className="size-4 transition-transform duration-200 group-hover:scale-110" />
+              <Icon className="size-4 transition-transform duration-200" />
             </div>
           )}
         </div>
@@ -571,8 +599,8 @@ export function SearchSelect({
 
   return (
     <div className="relative grid gap-1.5 text-sm">
-      <span className="text-xs font-semibold text-gray-700">
-        {label}{required && <span className="ml-1 text-red-500">*</span>}
+      <span className="text-xs font-medium text-[var(--ink-muted)]">
+        {label}{required && <span className="ml-1 text-[var(--money-down)]">*</span>}
       </span>
       <div className="relative" ref={anchorRef}>
         <Input
@@ -588,7 +616,7 @@ export function SearchSelect({
           }}
           className="pr-8"
         />
-        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
+        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 size-4 text-[var(--ink-soft)]" />
       </div>
       {open && createPortal(
         <div

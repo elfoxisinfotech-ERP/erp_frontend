@@ -1,6 +1,8 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent } from "react"
-import { useNavigate, useSearchParams } from "react-router-dom"
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react"
+import { useSearchParams } from "react-router-dom"
 import {
+  Activity,
+  AlertTriangle,
   Boxes,
   CheckCircle2,
   ChevronUp,
@@ -16,14 +18,19 @@ import {
 import { useAuth } from "@/auth/AuthContext"
 import { StageDesk } from "@/components/StageDesk"
 import { MultiWorkerPicker } from "@/components/WorkerPicker"
-import { DateRangeBar } from "@/components/floor/DateRangeBar"
+import { DepartmentCard } from "@/components/floor/DepartmentCard"
+import { DepartmentDesk } from "@/components/floor/DepartmentPanel"
 import { FloorEntryDialog } from "@/components/floor/FloorEntryDialog"
-import { TimelineJump } from "@/components/floor/TimelineJump"
+import { FloorFilters, QueueControls } from "@/components/floor/FloorFilters"
+import { departmentInsight, highestScrap, spanDays } from "@/components/floor/alerts"
 import { istToday } from "@/components/floor/dates"
-import { amount, dayLabel, scrapLabel, totals, type FloorEntry, type FloorSummary } from "@/components/floor/format"
+import { aggregateUnitTotals, amount, dayLabel, pluralCount, totals, type FloorEntry, type FloorSummary } from "@/components/floor/format"
+import type { FloorSeries } from "@/components/floor/series"
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
-import { Field, FilterPanel, Notice, PageTitle, SearchSelect, StatusBadge } from "@/components/plant-ui"
+import { Field, Notice, PageTitle, SearchSelect, StatCard, StatusBadge } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
+import { ConfirmButton } from "@/components/ui/motion"
+import { useConfirmPulse } from "@/lib/confirm-pulse"
 import {
   Dialog,
   DialogContent,
@@ -317,9 +324,7 @@ export function ProductionPage() {
     () => peek<Page<Job>>("/api/production-jobs/?page=1&page_size=50") === undefined,
   )
   const { busy, guard } = useFormBusy()
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const dept = searchParams.get("dept") || "all"
   const rangeFrom = searchParams.get("from") || istToday()
   const rangeTo = searchParams.get("to") || rangeFrom
   const [form, setForm] = useState({
@@ -334,10 +339,14 @@ export function ProductionPage() {
   const [people, setPeople] = useState<Option[]>([])
   const [statusFilter, setStatusFilter] = useState("all")
   const [sortBy, setSortBy] = useState("newest")
+  const [departmentSort, setDepartmentSort] = useState<"attention" | "scrap" | "open_jobs" | "name">("attention")
+  const [departmentFilter, setDepartmentFilter] = useState<"all" | "flagged" | "open_jobs" | "active">("all")
   const [operations, setOperations] = useState<{ id: string; name: string }[]>([])
   const [deskMachines, setDeskMachines] = useState<{ id: string; name: string; status: string }[]>([])
   const [summary, setSummary] = useState<FloorSummary | null>(null)
+  const [series, setSeries] = useState<FloorSeries | null>(null)
   const [entries, setEntries] = useState<FloorEntry[]>([])
+  const [desk, setDesk] = useState<{ id: string; point: string | null } | null>(null)
   const [floorLoading, setFloorLoading] = useState(true)
   const [entryOpen, setEntryOpen] = useState(false)
   const [editingEntry, setEditingEntry] = useState<FloorEntry | null>(null)
@@ -362,6 +371,8 @@ export function ProductionPage() {
   const [planNote, setPlanNote] = useState("")
   const [plans, setPlans] = useState<Record<string, string>>({})
   const [variance, setVariance] = useState({ kind: "waste", item_name: "", quantity: "", note: "" })
+  const actionPulse = useConfirmPulse(1250)
+  const [pulseTarget, setPulseTarget] = useState<"start" | "complete" | "approve" | null>(null)
 
   async function load() {
     try {
@@ -422,14 +433,16 @@ export function ProductionPage() {
 
   function reloadFloor() {
     setFloorLoading(true)
-    const params = new URLSearchParams({ date_from: rangeFrom, date_to: rangeTo, page: "1", page_size: "200" })
-    if (dept !== "all") params.set("operation_id", dept)
+    const range = `date_from=${rangeFrom}&date_to=${rangeTo}`
+    const params = new URLSearchParams({ date_from: rangeFrom, date_to: rangeTo, page: "1", page_size: "500" })
     return Promise.all([
-      api<FloorSummary>(`/api/floor/summary?date_from=${rangeFrom}&date_to=${rangeTo}`),
+      api<FloorSummary>(`/api/floor/summary?${range}`),
+      api<FloorSeries>(`/api/floor/series?${range}`),
       api<Page<FloorEntry>>(`/api/floor/entries?${params}`),
       api<Page<{ id: string; name: string }>>("/api/operations?page=1&page_size=100"),
-    ]).then(([floor, page, ops]) => {
+    ]).then(([floor, chart, page, ops]) => {
       setSummary(floor)
+      setSeries(chart)
       setEntries(page.items)
       setOperations(ops.items)
     }).finally(() => {
@@ -440,16 +453,18 @@ export function ProductionPage() {
   useEffect(() => {
     let alive = true
     setFloorLoading(true)
-    const params = new URLSearchParams({ date_from: rangeFrom, date_to: rangeTo, page: "1", page_size: "200" })
-    if (dept !== "all") params.set("operation_id", dept)
+    const range = `date_from=${rangeFrom}&date_to=${rangeTo}`
+    const params = new URLSearchParams({ date_from: rangeFrom, date_to: rangeTo, page: "1", page_size: "500" })
     Promise.all([
-      api<FloorSummary>(`/api/floor/summary?date_from=${rangeFrom}&date_to=${rangeTo}`),
+      api<FloorSummary>(`/api/floor/summary?${range}`),
+      api<FloorSeries>(`/api/floor/series?${range}`),
       api<Page<FloorEntry>>(`/api/floor/entries?${params}`),
       api<Page<{ id: string; name: string }>>("/api/operations?page=1&page_size=100"),
     ])
-      .then(([floor, page, ops]) => {
+      .then(([floor, chart, page, ops]) => {
         if (!alive) return
         setSummary(floor)
+        setSeries(chart)
         setEntries(page.items)
         setOperations(ops.items)
       })
@@ -462,7 +477,7 @@ export function ProductionPage() {
     return () => {
       alive = false
     }
-  }, [rangeFrom, rangeTo, dept])
+  }, [rangeFrom, rangeTo])
 
   const jobParam = searchParams.get("job")
   const openedJob = useRef<string | null>(null)
@@ -536,13 +551,20 @@ export function ProductionPage() {
     })
   }
 
-  async function act(path: string, body?: unknown) {
+  async function act(path: string, body?: unknown, target?: "start" | "complete" | "approve") {
     if (!selected || hold.current) return false
     hold.current = true
     setHeld(true)
     setError("")
+    const prevSelected = selected
+    const prevJobs = jobs
+    const optimisticStatus = path === "/start" ? "in_progress" : path === "/approve" ? "completed" : null
+    if (optimisticStatus) {
+      setSelected((current) => (current && current.id === prevSelected.id ? { ...current, status: optimisticStatus } : current))
+      setJobs((current) => current.map((row) => (row.id === prevSelected.id ? { ...row, status: optimisticStatus } : row)))
+    }
     try {
-      const job = await api<Detail>(`/api/production-jobs/${selected.id}${path}`, {
+      const job = await api<Detail>(`/api/production-jobs/${prevSelected.id}${path}`, {
         method: "POST",
         body: body ? JSON.stringify(body) : undefined,
       })
@@ -559,6 +581,10 @@ export function ProductionPage() {
             : row,
         ),
       )
+      if (target) {
+        setPulseTarget(target)
+        actionPulse.trigger()
+      }
       if (path.includes("/complete")) {
         setStageWorkers([])
         setStageScrap("")
@@ -568,6 +594,10 @@ export function ProductionPage() {
       void reloadFloor().catch((caught) => setError(errorMessage(caught)))
       return true
     } catch (caught) {
+      if (optimisticStatus) {
+        setSelected(prevSelected)
+        setJobs(prevJobs)
+      }
       setError(errorMessage(caught))
       return false
     } finally {
@@ -590,11 +620,9 @@ export function ProductionPage() {
     const index = ROUTE.indexOf((name ?? "").toLowerCase())
     return index === -1 ? ROUTE.length : index
   }
-  const selectedOp = operations.find((operation) => operation.id === dept)
   const orderedOps = [...operations].sort((left, right) => routeIndex(left.name) - routeIndex(right.name))
   const visibleJobs = [...jobs]
     .filter((job) => statusFilter === "all" || job.status === statusFilter)
-    .filter((job) => dept === "all" || (job.current_operation_name ?? "").toLowerCase() === (selectedOp?.name ?? "").toLowerCase())
     .sort((left, right) => {
       if (sortBy === "oldest") return (left.created_at ?? "").localeCompare(right.created_at ?? "")
       if (sortBy === "deadline") return (left.due_at ?? "9999").localeCompare(right.due_at ?? "9999")
@@ -606,12 +634,89 @@ export function ProductionPage() {
       }
       return (right.created_at ?? "").localeCompare(left.created_at ?? "")
     })
-  const visibleEntries = [...entries].sort((left, right) => {
-    if (sortBy === "oldest") return left.entry_date.localeCompare(right.entry_date) || left.created_at.localeCompare(right.created_at)
-    if (sortBy === "quantity") return Number(right.output_quantity) - Number(left.output_quantity)
-    return right.entry_date.localeCompare(left.entry_date) || right.created_at.localeCompare(left.created_at)
-  })
-  const currentSummary = summary?.departments.find((row) => row.operation_id === dept)
+  const visibleEntries = [...entries]
+    .sort((left, right) => right.entry_date.localeCompare(left.entry_date) || right.created_at.localeCompare(left.created_at))
+  const visibleDepartments = useMemo(() => summary?.departments ?? [], [summary])
+  const previousDays = series ? spanDays(series.previous_from, series.previous_to) : 1
+  const departmentItems = useMemo(() => {
+    const deptList = visibleDepartments
+    return deptList.map((row) => {
+      const chart = series?.departments.find((item) => item.operation_id === row.operation_id)
+      const others = deptList
+        .filter((item) => item.operation_id !== row.operation_id)
+        .map((item) => highestScrap(item.scrap_pct))
+      const standard = Number(chart?.default_scrap_percent ?? 5)
+      const mark = Number.isFinite(standard) ? standard : 5
+      const insight = departmentInsight({
+        row,
+        standard: mark,
+        otherPercents: others,
+        madePoints: chart?.made?.points ?? null,
+        madeUnit: chart?.made?.unit ?? null,
+        previousMade: Number(chart?.previous_month_made ?? 0),
+        previousDays,
+        person: chart?.top_scrap_worker ?? null,
+      })
+      return {
+        row,
+        chart,
+        standard: mark,
+        insight,
+        entries: entries.filter((entry) => entry.operation_id === row.operation_id),
+      }
+    })
+  }, [visibleDepartments, series, previousDays, entries])
+
+  const displayedDepartments = useMemo(() => {
+    const filtered = departmentItems.filter((item) => {
+      if (departmentFilter === "flagged") {
+        return item.insight.severity === "critical" || item.insight.severity === "warning"
+      }
+      if (departmentFilter === "open_jobs") return item.row.open_jobs > 0
+      if (departmentFilter === "active") return item.row.output.length > 0 || item.row.entries > 0
+      return true
+    })
+    return [...filtered].sort((left, right) => {
+      if (departmentSort === "scrap") {
+        const diff = (right.insight.scrapMax ?? -1) - (left.insight.scrapMax ?? -1)
+        if (diff !== 0) return diff
+      } else if (departmentSort === "open_jobs") {
+        const diff = right.row.open_jobs - left.row.open_jobs
+        if (diff !== 0) return diff
+      } else if (departmentSort === "attention") {
+        const rankDiff = left.insight.priorityRank - right.insight.priorityRank
+        if (rankDiff !== 0) return rankDiff
+        const scrapDiff = (right.insight.scrapMax ?? -1) - (left.insight.scrapMax ?? -1)
+        if (scrapDiff !== 0) return scrapDiff
+        const jobDiff = right.row.open_jobs - left.row.open_jobs
+        if (jobDiff !== 0) return jobDiff
+      }
+      return departmentLabel(left.row.name).localeCompare(departmentLabel(right.row.name))
+    })
+  }, [departmentItems, departmentFilter, departmentSort])
+
+  const floorTotals = useMemo(() => {
+    const outputTotals = aggregateUnitTotals(visibleDepartments.map((row) => row.output))
+    const overStandardCount = departmentItems.filter((item) => item.insight.overStandard).length
+    const flaggedCount = departmentItems.filter(
+      (item) => item.insight.severity === "critical" || item.insight.severity === "warning",
+    ).length
+    const worstScrap = departmentItems.reduce<number | null>(
+      (best, item) =>
+        item.insight.scrapMax != null && (best == null || item.insight.scrapMax > best)
+          ? item.insight.scrapMax
+          : best,
+      null,
+    )
+    const openJobs = visibleDepartments.reduce((sum, row) => sum + row.open_jobs, 0)
+    const workers = visibleDepartments.reduce((sum, row) => sum + row.workers, 0)
+    const lines = visibleDepartments.reduce((sum, row) => sum + row.entries, 0)
+    return { outputTotals, overStandardCount, flaggedCount, worstScrap, openJobs, workers, lines }
+  }, [visibleDepartments, departmentItems])
+  const openDepartment = desk ? visibleDepartments.find((row) => row.operation_id === desk.id) : undefined
+  const openLabel = desk
+    ? departmentLabel(openDepartment?.name ?? operations.find((row) => row.id === desk.id)?.name) || "Department"
+    : ""
 
   function beginEdit(job: Job, event: MouseEvent) {
     event.stopPropagation()
@@ -692,16 +797,16 @@ export function ProductionPage() {
     <div className="production-floor space-y-6">
       <PageTitle
         title="Production Floor"
-        crumbs={selectedOp ? [
-          { label: "Production Floor", to: `/production?from=${rangeFrom}&to=${rangeTo}` },
-          { label: departmentLabel(selectedOp.name) },
-        ] : undefined}
         hint="Daily output, material used, and scrap by department. Open a job below when the work is tied to one."
         icon={Factory}
         badge={`${jobs.length} Active Jobs`}
+        crumbs={desk ? [
+          { label: "Production Floor", onClick: () => setDesk(null) },
+          { label: openLabel },
+        ] : undefined}
         action={
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" className="rounded-xl" onClick={() => { setEditingEntry(null); setEntryOpen(true) }}>
+          <div className="flex flex-wrap gap-3">
+            <Button type="button" variant="outline" className="h-11 rounded-md px-4" onClick={() => { setEditingEntry(null); setEntryOpen(true) }}>
               Log entry
             </Button>
           {can("edit_inventory") ? (
@@ -709,20 +814,20 @@ export function ProductionPage() {
               <DialogTrigger asChild>
                 <Button
                   type="button"
-                  className="rounded-xl bg-green-600 font-semibold text-white shadow-sm shadow-green-600/20 hover:bg-green-700 transition-all"
+                  className="h-11 rounded-md px-4"
                 >
                   <PlusCircle className="mr-1.5 size-4" />
                   New Production Job
                 </Button>
               </DialogTrigger>
-              <DialogContent className="production-dialog sm:max-w-2xl border-gray-200 bg-white">
+              <DialogContent className="production-dialog sm:max-w-2xl">
                 <FormBusy show={busy} />
                 <DialogHeader>
                   <div className="flex items-center gap-2.5">
-                    <div className="tone tone-emerald grid size-9 place-items-center rounded-xl">
+                    <div className="tone tone-blue grid size-9 place-items-center rounded-md">
                       <Factory className="size-5" />
                     </div>
-                    <DialogTitle className="text-lg font-bold text-gray-900">Initiate New Production Job</DialogTitle>
+                    <DialogTitle className="text-lg font-medium text-[var(--ink)]">Initiate New Production Job</DialogTitle>
                   </div>
                 </DialogHeader>
                 <form className="mt-2 grid gap-4 sm:grid-cols-2" onSubmit={(event) => void create(event)}>
@@ -775,7 +880,7 @@ export function ProductionPage() {
                       onChange={(event) => setForm({ ...form, deadline: event.target.value })}
                     />
                   </Field>
-                  <p className="sm:col-span-2 text-[11px] leading-relaxed text-gray-500">
+                  <p className="sm:col-span-2 text-[11px] leading-relaxed text-[var(--ink-soft)]">
                     Same-day work reminds the assigned person and the person who opened the job at 10:00 if it is still untouched. A deadline alerts admins once it passes.
                   </p>
                   <Field label="Floor Instructions / Notes" className="sm:col-span-2">
@@ -785,11 +890,11 @@ export function ProductionPage() {
                       onChange={(event) => setForm({ ...form, notes: event.target.value })}
                     />
                   </Field>
-                  <DialogFooter className="mt-3 flex items-center justify-end gap-2 sm:col-span-2 border-t border-gray-100 pt-4">
+                  <DialogFooter className="mt-3 flex items-center justify-end gap-3 sm:col-span-2">
                     <Button
                       type="button"
                       variant="outline"
-                      className="rounded-xl border-gray-200 text-gray-700 hover:bg-gray-50"
+                      className="h-10 rounded-md"
                       onClick={() => setShowCreate(false)}
                     >
                       Cancel
@@ -797,7 +902,7 @@ export function ProductionPage() {
                     <Button
                       type="submit"
                       disabled={held || busy}
-                      className="rounded-xl bg-green-600 font-semibold text-white shadow-sm shadow-green-600/20 hover:bg-green-700 transition-all"
+                      className="h-10 rounded-md px-5"
                     >
                       Confirm & Launch Job
                     </Button>
@@ -815,179 +920,216 @@ export function ProductionPage() {
       {loading ? (
         <PageLoading label="Loading production jobs" variant="table" cols={4} count={5} />
       ) : (
-        <div className="space-y-3">
-        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_auto_16rem]">
-          <FilterPanel title="Department">
-            <button
-              type="button"
-              className={cn("rounded-md px-3 py-1.5 text-xs font-semibold", dept === "all" ? "bg-gray-900 text-white" : "text-gray-500 hover:bg-gray-50")}
-              onClick={() => setQuery({ dept: "all" })}
-            >
-              All
-            </button>
-            {orderedOps.map((operation) => {
-              const row = summary?.departments.find((item) => item.operation_id === operation.id)
-              const on = dept === operation.id
-              return (
-                <button
-                  key={operation.id}
-                  type="button"
-                  className={cn("inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold", on ? "bg-gray-900 text-white" : "text-gray-500 hover:bg-gray-50")}
-                  onClick={() => setQuery({ dept: operation.id })}
-                >
-                  <span className="size-1.5 rounded-full" style={{ background: stageColor(operation.name) }} />
-                  {departmentLabel(operation.name)} {row?.entries ?? 0}
-                </button>
-              )
-            })}
-          </FilterPanel>
-          <TimelineJump />
-          <FilterPanel title="Sort">
-            <select
-              className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink)]"
-              value={sortBy}
-              onChange={(event) => setSortBy(event.target.value)}
-            >
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-              <option value="deadline">Deadline</option>
-              <option value="quantity">Quantity</option>
-              <option value="stage">Workflow stage</option>
-              <option value="complete">Most complete first</option>
-            </select>
-          </FilterPanel>
-        </div>
-        <DateRangeBar from={rangeFrom} to={rangeTo} onChange={(from, to) => setQuery({ from, to })} />
-        {floorLoading ? (
-          <div className="space-y-3" role="status" aria-label="Loading floor metrics">
-            <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-muted)]">
-              <Loader2 className="size-3.5 animate-spin text-[var(--scheme)]" />
-              Loading floor summary & entries…
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              <Skeleton className="h-28 rounded-xl" />
-              <Skeleton className="h-28 rounded-xl" />
-              <Skeleton className="h-28 rounded-xl" />
-            </div>
+        <div className="space-y-4">
+        <FloorFilters
+          from={rangeFrom}
+          to={rangeTo}
+          onRange={(from, to) => setQuery({ from, to })}
+        />
+
+        {!floorLoading && !desk && visibleDepartments.length > 0 ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label="Total Output"
+              value={
+                floorTotals.outputTotals[0]
+                  ? `${amount(floorTotals.outputTotals[0].quantity)} ${floorTotals.outputTotals[0].unit}`
+                  : "—"
+              }
+              hint={
+                floorTotals.outputTotals.length > 1
+                  ? `+${totals(floorTotals.outputTotals.slice(1))} · ${pluralCount(visibleDepartments.length, "dept")}`
+                  : `Across ${pluralCount(visibleDepartments.length, "department")}`
+              }
+              icon={Boxes}
+            />
+            <StatCard
+              label="Over Scrap Target"
+              value={floorTotals.overStandardCount}
+              hint={floorTotals.worstScrap != null ? `Peak ${amount(floorTotals.worstScrap)}% scrap` : "No scrap logged"}
+              trend={
+                floorTotals.overStandardCount > 0
+                  ? { text: `${floorTotals.overStandardCount} above standard`, positive: false }
+                  : { text: "Within standard", positive: true }
+              }
+              icon={AlertTriangle}
+            />
+            <StatCard
+              label="Needs Attention"
+              value={floorTotals.flaggedCount}
+              hint={floorTotals.flaggedCount > 0 ? "Scrap or pace alerts" : "All departments steady"}
+              icon={Activity}
+            />
+            <StatCard
+              label="Open Jobs & Crew"
+              value={floorTotals.openJobs}
+              hint={`${pluralCount(floorTotals.workers, "person", "people")} · ${pluralCount(floorTotals.lines, "line")}`}
+              icon={Factory}
+            />
           </div>
-        ) : dept === "all" ? (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {(summary?.departments ?? []).map((row) => (
-              <button
-                key={row.operation_id}
+        ) : null}
+
+        <section className="min-w-0 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-6">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-medium tracking-tight text-[var(--ink)]">Department</h2>
+                {!desk && !floorLoading ? (
+                  <span className="text-xs text-[var(--ink-soft)]">
+                    {displayedDepartments.length} of {visibleDepartments.length}
+                  </span>
+                ) : null}
+              </div>
+              {!desk ? (
+                <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink-soft)]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block size-2 rounded-full bg-[var(--money-down)]" />
+                    Above scrap standard
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block w-3.5 border-t border-dashed border-[var(--ink-soft)]" />
+                    Scrap standard line
+                  </span>
+                </p>
+              ) : null}
+            </div>
+
+            {!desk && !floorLoading && visibleDepartments.length > 0 ? (
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Sort</span>
+                  <select
+                    aria-label="Sort departments"
+                    value={departmentSort}
+                    onChange={(event) => setDepartmentSort(event.target.value as typeof departmentSort)}
+                    className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)] focus:outline-2 focus:outline-[var(--scheme)]"
+                  >
+                    <option value="attention">Needs attention first</option>
+                    <option value="scrap">Highest scrap %</option>
+                    <option value="open_jobs">Most open jobs</option>
+                    <option value="name">Name (A–Z)</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Show</span>
+                  <select
+                    aria-label="Filter departments"
+                    value={departmentFilter}
+                    onChange={(event) => setDepartmentFilter(event.target.value as typeof departmentFilter)}
+                    className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)] focus:outline-2 focus:outline-[var(--scheme)]"
+                  >
+                    <option value="all">All ({visibleDepartments.length})</option>
+                    <option value="flagged">Needs attention ({floorTotals.flaggedCount})</option>
+                    <option value="open_jobs">With open jobs</option>
+                    <option value="active">Logged output only</option>
+                  </select>
+                </label>
+              </div>
+            ) : null}
+          </div>
+
+          {floorLoading ? (
+            desk ? (
+              <div className="mt-4 space-y-4" role="status" aria-label="Loading department workbench">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <Skeleton className="h-28 rounded-xl" />
+                  <Skeleton className="h-28 rounded-xl" />
+                  <Skeleton className="h-28 rounded-xl" />
+                  <Skeleton className="h-28 rounded-xl" />
+                </div>
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <Skeleton className="h-64 rounded-xl" />
+                  <Skeleton className="h-64 rounded-xl" />
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2" role="status" aria-label="Loading floor metrics">
+                <div className="flex items-center gap-2 text-xs font-medium text-[var(--ink-muted)] md:col-span-2">
+                  <Loader2 className="size-3.5 animate-spin text-[var(--scheme)]" />
+                  Loading floor summary and entries…
+                </div>
+                <Skeleton className="h-[172px] rounded-xl" />
+                <Skeleton className="h-[172px] rounded-xl" />
+                <Skeleton className="h-[172px] rounded-xl" />
+                <Skeleton className="h-[172px] rounded-xl" />
+              </div>
+            )
+          ) : desk ? (
+            <div className="mt-4 mask-reveal">
+              <DepartmentDesk
+                desk={desk}
+                departments={visibleDepartments}
+                series={series}
+                entries={entries}
+                from={rangeFrom}
+                to={rangeTo}
+                previousDays={previousDays}
+                onClose={() => setDesk(null)}
+                onPoint={(point) => setDesk({ id: desk.id, point })}
+              />
+            </div>
+          ) : displayedDepartments.length === 0 ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--line)] bg-[var(--surface-2)]/40 p-5">
+              <p className="text-sm text-[var(--ink-muted)]">No departments match this filter in the selected date range.</p>
+              <Button
                 type="button"
-                className="rounded-2xl border border-gray-200 bg-white p-4 text-left shadow-xs hover:bg-gray-50"
-                onClick={() => setQuery({ dept: row.operation_id })}
+                variant="outline"
+                onClick={() => setDepartmentFilter("all")}
+                className="h-10 rounded-md border-[var(--line)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--ink)]"
               >
-                <p className="text-sm font-bold text-gray-900">{departmentLabel(row.name)}</p>
-                <p className="mt-2 text-xs text-gray-600">Made {totals(row.output)}</p>
-                <p className="text-xs text-gray-600">Used {totals(row.used)}</p>
-                <p className="text-xs text-gray-600">Scrap {scrapLabel(row.scrap, row.scrap_pct)}</p>
-                <p className="mt-1 text-[11px] text-gray-400">{row.entries} lines · {row.workers} people · {row.open_jobs} open jobs</p>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <section className="space-y-3">
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-              <Metric label="Made" value={totals(currentSummary?.output)} />
-              <Metric label="Used" value={totals(currentSummary?.used)} />
-              <Metric label="Scrap" value={scrapLabel(currentSummary?.scrap, currentSummary?.scrap_pct)} />
-              <Metric label="People" value={String(currentSummary?.workers ?? 0)} />
-              <Metric label="Lines" value={String(currentSummary?.entries ?? 0)} />
+                Show all departments
+              </Button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {(currentSummary?.people ?? []).map((person) => (
-                <button
-                  key={person.worker_id}
-                  type="button"
-                  className="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-gray-700"
-                  onClick={() => navigate(`/people/${person.worker_id}?from=${rangeFrom}&to=${rangeTo}`)}
-                >
-                  {person.name} · {totals(person.made)}
-                </button>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+              {displayedDepartments.map((item) => (
+                <DepartmentCard
+                  key={item.row.operation_id}
+                  row={item.row}
+                  series={item.chart}
+                  insight={item.insight}
+                  entries={item.entries}
+                  from={rangeFrom}
+                  to={rangeTo}
+                  standard={item.standard}
+                  onOpen={(point) => setDesk({ id: item.row.operation_id, point })}
+                />
               ))}
             </div>
-            <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white">
-              <table className="w-full min-w-[720px] text-left text-xs">
-                <thead className="text-[10px] uppercase tracking-wider text-gray-400">
-                  <tr>
-                    <th className="px-3 py-2 font-bold">Date</th>
-                    <th className="px-3 py-2 font-bold">People</th>
-                    <th className="px-3 py-2 font-bold">Made</th>
-                    <th className="px-3 py-2 font-bold">Used</th>
-                    <th className="px-3 py-2 font-bold">Scrap</th>
-                    <th className="px-3 py-2 font-bold">Note</th>
-                    <th className="px-3 py-2 font-bold">Logged by</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleEntries.length === 0 ? (
-                    <tr><td colSpan={7} className="px-3 py-6 text-center text-gray-400">Nothing logged in this range.</td></tr>
-                  ) : visibleEntries.map((entry) => (
-                    <tr
-                      key={entry.id}
-                      className="cursor-pointer border-t border-gray-100 hover:bg-gray-50"
-                      onClick={() => {
-                        if (entry.from_job) {
-                          setError("This line came from a job. Revert the stage instead")
-                          return
-                        }
-                        setEditingEntry(entry)
-                        setEntryOpen(true)
-                      }}
-                    >
-                      <td className="px-3 py-2 font-medium text-gray-900">{dayLabel(entry.entry_date)}</td>
-                      <td className="px-3 py-2">{entry.workers.map((worker) => worker.name).join(", ") || "—"}</td>
-                      <td className="px-3 py-2">{amount(entry.output_quantity)} {entry.output_unit} {entry.output_name}</td>
-                      <td className="px-3 py-2">{entry.input_name ? `${amount(entry.input_quantity)} ${entry.input_unit ?? ""} ${entry.input_name}` : "—"}</td>
-                      <td className="px-3 py-2">{Number(entry.scrap_quantity) > 0 ? `${amount(entry.scrap_quantity)} ${entry.scrap_unit ?? entry.output_unit}` : "—"}</td>
-                      <td className="px-3 py-2 text-gray-500">{entry.notes ?? ""}{entry.from_job ? " · From job" : ""}</td>
-                      <td className="px-3 py-2 text-gray-500">{entry.created_by_name ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
-        <section className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
-          <div className="border-b border-[var(--line)] px-4 py-3 text-center">
-            <p className="text-xs font-medium tracking-[0.4px] text-[var(--ink-soft)]">Production queue</p>
-            <p className="mt-1 text-xs text-[var(--ink-soft)]">Open a job to work the stage</p>
+          )}
+        </section>
+        <section className="bento-block bento-block-static flex min-h-[352px] flex-col overflow-hidden">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
+            <h2 className="text-lg font-medium text-[var(--ink)]">Production queue</h2>
+            <QueueControls
+              sortBy={sortBy}
+              onSort={setSortBy}
+              status={statusFilter}
+              onStatus={(next) => keepPlace(() => setStatusFilter(next))}
+              counts={counts}
+            />
           </div>
-          <div className="border-b border-[var(--line)] px-4 py-3">
-            <p className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Status</p>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  ["all", `All (${counts.all})`, "bg-emerald-700"],
-                  ["pending", `Pending (${counts.pending})`, "bg-slate-600"],
-                  ["in_progress", `In Progress (${counts.in_progress})`, "bg-blue-600"],
-                  ["awaiting_approval", `Awaiting (${counts.awaiting_approval})`, "bg-amber-600"],
-                  ["completed", `Completed (${counts.completed})`, "bg-emerald-600"],
-                  ["cancelled", `Cancelled (${counts.cancelled})`, "bg-rose-600"],
-                ] as const
-              ).map(([id, label, tone]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={cn(
-                    "rounded-md px-3 py-1.5 text-xs font-semibold",
-                    statusFilter === id ? `${tone} text-white` : "text-[var(--ink-soft)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
-                  )}
-                  onClick={() => keepPlace(() => setStatusFilter(id))}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="flex min-h-[28rem] flex-col">
+          <div className="min-h-0 flex-1 overflow-auto">
+            <table className="w-full min-w-[720px] text-left text-xs">
+              <thead className="bg-[var(--surface-2)] text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
+                <tr>
+                  <th className="px-4 py-2 text-left font-medium">Job</th>
+                  <th className="px-4 py-2 text-left font-medium">Started</th>
+                  <th className="px-4 py-2 text-left font-medium">People</th>
+                  <th className="px-4 py-2 text-left font-medium">Time</th>
+                  <th className="px-4 py-2 text-left font-medium">Target</th>
+                  <th className="px-4 py-2 text-left font-medium">Stage</th>
+                  <th className="px-4 py-2" />
+                </tr>
+              </thead>
+              <tbody>
                 {visibleJobs.length === 0 ? (
-                  <p className="flex flex-1 items-center justify-center px-4 text-center text-xs text-[var(--ink-soft)]">
-                    No active jobs
-                  </p>
+                  <tr>
+                    <td colSpan={7} className="px-4 py-6 text-center text-xs text-[var(--ink-soft)]">
+                      No active jobs
+                    </td>
+                  </tr>
                 ) : (
                   visibleJobs.map((job) => {
                     const isSelected = selected?.id === job.id
@@ -997,31 +1139,30 @@ export function ProductionPage() {
                       : undefined
                     return (
                       <Fragment key={job.id}>
-                      {isSelected ? null : (
-                      <div
+                      <tr
                         aria-busy={isRowLoading}
                         className={cn(
-                          "grid cursor-pointer grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_auto] items-center gap-x-6 px-5 py-4 transition-colors",
-                          isRowLoading ? "bg-[var(--scheme-soft)]/50 pointer-events-none" : "hover:bg-[var(--hover)]"
+                          "cursor-pointer border-t border-[var(--line)]",
+                          isRowLoading ? "bg-[var(--scheme-soft)]/50 pointer-events-none" : "hover:bg-[var(--hover)]",
+                          isSelected && "bg-[var(--hover)]",
                         )}
                         onClick={() => void toggle(job.id)}
                       >
-                        <span className="flex items-center gap-2 truncate text-[15px] font-semibold text-[var(--ink)]">
-                          {isRowLoading ? <Loader2 className="size-4 shrink-0 animate-spin text-[var(--scheme)]" /> : null}
-                          <span className="truncate">{job.product_name ?? "Custom Job"}</span>
-                        </span>
-                        <span className="truncate text-xs text-[var(--ink-muted)]">
-                          Started {localStamp(job.created_at)}
+                        <td className="px-4 py-3">
+                          <span className="flex items-center gap-2 truncate text-sm font-medium text-[var(--ink)]">
+                            {isRowLoading ? <Loader2 className="size-4 shrink-0 animate-spin text-[var(--scheme)]" /> : null}
+                            <span className="truncate">{job.product_name ?? "Custom Job"}</span>
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-[var(--ink-muted)]">
+                          {localStamp(job.created_at)}
                           {job.created_by_name ? ` · ${job.created_by_name}` : ""}
-                        </span>
-                        <span className="truncate text-xs text-[var(--ink-muted)]">
-                          {durationLabel(job.estimated_minutes || 0)}
-                          {job.assigned_user_name ? ` · ${job.assigned_user_name}` : ""}
-                          <span className="mx-2 text-[var(--line-strong)]">·</span>
-                          Target {quantityLabel(job.quantity)}
-                          <span className="mx-2 text-[var(--line-strong)]">·</span>
-                          <span className="font-semibold text-[var(--ink)]" style={ink ? { color: ink } : undefined}>{currentStage(job)}</span>
-                        </span>
+                        </td>
+                        <td className="px-4 py-3 text-[var(--ink-muted)]">{job.assigned_user_name || "—"}</td>
+                        <td className="px-4 py-3 text-[var(--ink-muted)]">{durationLabel(job.estimated_minutes || 0)}</td>
+                        <td className="px-4 py-3 text-[var(--ink-muted)]">{quantityLabel(job.quantity)}</td>
+                        <td className="px-4 py-3 font-medium text-[var(--ink)]" style={ink ? { color: ink } : undefined}>{currentStage(job)}</td>
+                        <td className="px-4 py-3 text-right">
                         {isRowLoading ? (
                           <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--scheme)]/30 bg-[var(--scheme-soft)] px-2 py-1 text-[11px] font-medium text-[var(--scheme)]">
                             Loading…
@@ -1029,20 +1170,18 @@ export function ProductionPage() {
                         ) : user?.role_name === "super_admin" && job.status !== "completed" && job.status !== "cancelled" ? (
                           <button
                             type="button"
-                            className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-1.5 text-[var(--ink-muted)] hover:bg-[var(--hover)]"
+                            className="inline-grid size-9 place-items-center rounded-md border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
                             aria-label="Edit job"
                             onClick={(event) => beginEdit(job, event)}
                           >
                             <Pencil className="size-3.5" />
                           </button>
-                        ) : (
-                          <span />
-                        )}
-                      </div>
-                      )}
-                      <div>
-                          <div className={cn("grid transition-[grid-template-rows] duration-300 ease-out", isSelected || isRowLoading ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
-                            <div className={cn("min-h-0 overflow-hidden", (isSelected || isRowLoading) && "px-3 py-3")}>
+                        ) : null}
+                        </td>
+                      </tr>
+                      {isSelected || isRowLoading ? (
+                      <tr>
+                        <td colSpan={7} className="border-t border-[var(--line)] px-3 py-3">
                               {isRowLoading ? (
                                 <div className="space-y-4 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-5 animate-fade-in">
                                   <div className="flex items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
@@ -1101,7 +1240,7 @@ export function ProductionPage() {
                 {user?.role_name === "super_admin" && selected.status !== "completed" && selected.status !== "cancelled" ? (
                   <button
                     type="button"
-                    className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-2 text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
+                    className="grid size-9 place-items-center rounded-md border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
                     aria-label="Edit job"
                     onClick={(event) => beginEdit(selected, event)}
                   >
@@ -1110,7 +1249,7 @@ export function ProductionPage() {
                 ) : null}
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
+                  className="inline-flex h-9 items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
                   onClick={() => void toggle(selected.id)}
                 >
                   <ChevronUp className="size-3.5" />
@@ -1390,9 +1529,8 @@ export function ProductionPage() {
                           <Button
                             type="submit"
                             disabled={held || busy || variance.note.trim().length < 3 || !variance.item_name.trim() || !variance.quantity}
-                            size="sm"
                             variant="outline"
-                            className="col-span-2 h-8 rounded-lg text-xs"
+                            className="col-span-2 h-10 rounded-md text-xs"
                           >
                             Log variance
                           </Button>
@@ -1444,13 +1582,16 @@ export function ProductionPage() {
                         <p className="text-sm font-semibold text-[var(--ink)]">Ready to begin production</p>
                         <p className="text-xs text-[var(--ink-muted)]">Hold required materials and open the first stage.</p>
                       </div>
-                      <Button
+                      <ConfirmButton
                         type="button"
-                        onClick={() => void act("/start")}
+                        confirmed={actionPulse.confirmed && pulseTarget === "start"}
+                        confirmedLabel="Started"
+                        className="h-11"
+                        onClick={() => void act("/start", undefined, "start")}
                       >
                         <Factory className="mr-1.5 size-4" />
                         Start Production & Hold Stock
-                      </Button>
+                      </ConfirmButton>
                     </div>
                   ) : null}
 
@@ -1499,32 +1640,41 @@ export function ProductionPage() {
                           </label>
                         </div>
                         {active.operation_name?.toLowerCase() === "polishing" ? (
-                          <div className="flex flex-wrap gap-2.5 pt-1">
-                            <Button
+                          <div className="flex flex-wrap gap-3 pt-1">
+                            <ConfirmButton
                               type="button"
+                              confirmed={actionPulse.confirmed && pulseTarget === "complete"}
+                              confirmedLabel="Completed"
+                              className="h-11"
                               disabled={stageWorkers.length === 0}
-                              onClick={() => void act(`/stages/${active.id}/complete`, { polish_type: "dry", worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" })}
+                              onClick={() => void act(`/stages/${active.id}/complete`, { polish_type: "dry", worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" }, "complete")}
                             >
                               Finish Dry Polish
-                            </Button>
-                            <Button
+                            </ConfirmButton>
+                            <ConfirmButton
                               type="button"
                               variant="outline"
+                              confirmed={actionPulse.confirmed && pulseTarget === "complete"}
+                              confirmedLabel="Completed"
+                              className="h-11"
                               disabled={stageWorkers.length === 0}
-                              onClick={() => void act(`/stages/${active.id}/complete`, { polish_type: "wet", worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" })}
+                              onClick={() => void act(`/stages/${active.id}/complete`, { polish_type: "wet", worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" }, "complete")}
                             >
                               Finish Wet Polish
-                            </Button>
+                            </ConfirmButton>
                           </div>
                         ) : (
-                          <Button
+                          <ConfirmButton
                             type="button"
+                            confirmed={actionPulse.confirmed && pulseTarget === "complete"}
+                            confirmedLabel="Completed"
+                            className="h-11"
                             disabled={stageWorkers.length === 0}
-                            onClick={() => void act(`/stages/${active.id}/complete`, { worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" })}
+                            onClick={() => void act(`/stages/${active.id}/complete`, { worker_ids: stageWorkers, quantity: stageQty || selected.quantity, scrap_quantity: stageScrap || "0" }, "complete")}
                           >
                             <CheckCircle2 className="mr-1.5 size-4" />
                             Mark Stage Complete
-                          </Button>
+                          </ConfirmButton>
                         )}
                       </div>
                     )
@@ -1551,17 +1701,17 @@ export function ProductionPage() {
                               actual_quantity: Number(input.taken_quantity || 0) > 0 ? input.taken_quantity : input.planned_quantity,
                               wastage_quantity: "0",
                             })),
-                          })
+                          }, "approve")
                         }}
                       >
                         <label className="grid gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
                           Pieces produced
-                          <Input name="produced" type="number" min="0" step="any" required defaultValue={String(Number(selected.quantity))} className="h-10 w-32" />
+                          <Input name="produced" type="number" min="0" step="any" required defaultValue={String(Number(selected.quantity))} className="h-11 w-32" />
                         </label>
-                        <Button type="submit" className="h-10">
+                        <ConfirmButton type="submit" confirmed={actionPulse.confirmed && pulseTarget === "approve"} confirmedLabel="Approved" className="h-11">
                           <CheckCircle2 className="mr-1.5 size-4" />
                           Approve Finished Output
-                        </Button>
+                        </ConfirmButton>
                       </form>
                     </div>
                   ) : null}
@@ -1587,23 +1737,23 @@ export function ProductionPage() {
                         </button>
                       ) : (
                         <form
-                          className="flex flex-wrap items-center gap-2"
+                          className="flex flex-wrap items-center gap-3"
                           onSubmit={(event) => {
                             event.preventDefault()
                             void act("/cancel", { reason: cancelReason, produced_quantity: "0", inputs: [] })
                           }}
                         >
                           <Input
-                            className="h-9 flex-1 min-w-48 text-xs"
+                            className="h-10 flex-1 min-w-48 text-xs"
                             value={cancelReason}
                             placeholder="Reason for job cancellation..."
                             onChange={(event) => setCancelReason(event.target.value)}
                           />
-                          <Button type="submit" disabled={held || busy} variant="destructive" size="sm" className="h-9 shrink-0">
-                            <XCircle className="mr-1 size-3.5" />
+                          <Button type="submit" disabled={held || busy} variant="destructive" className="h-10 shrink-0 px-4">
+                            <XCircle className="mr-1.5 size-3.5" />
                             Confirm Cancel
                           </Button>
-                          <Button type="button" variant="ghost" size="sm" className="h-9" onClick={() => setShowCancel(false)}>
+                          <Button type="button" variant="outline" className="h-10 px-4" onClick={() => setShowCancel(false)}>
                             Keep
                           </Button>
                         </form>
@@ -1615,22 +1765,68 @@ export function ProductionPage() {
             </div>
           </section>
                               ) : null}
-                            </div>
-                          </div>
-                      </div>
+                        </td>
+                      </tr>
+                      ) : null}
                       </Fragment>
                     )
                   })
                 )}
+              </tbody>
+            </table>
+            <div className="border-t border-[var(--line)] px-4 py-3">
+              <h3 className="text-base font-medium text-[var(--ink)]">Floor lines</h3>
+            </div>
+            <table className="w-full min-w-[720px] text-left text-xs">
+              <thead className="bg-[var(--surface-2)] text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
+                <tr>
+                  <th className="px-4 py-2 text-left font-medium">Date</th>
+                  <th className="px-4 py-2 text-left font-medium">People</th>
+                  <th className="px-4 py-2 text-left font-medium">Made</th>
+                  <th className="px-4 py-2 text-left font-medium">Used</th>
+                  <th className="px-4 py-2 text-left font-medium">Scrap</th>
+                  <th className="px-4 py-2 text-left font-medium">Note</th>
+                  <th className="px-4 py-2 text-left font-medium">Logged by</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleEntries.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-6 text-center text-xs text-[var(--ink-soft)]">Nothing logged in this range.</td>
+                  </tr>
+                ) : visibleEntries.map((entry) => (
+                  <tr
+                    key={entry.id}
+                    className="cursor-pointer border-t border-[var(--line)] hover:bg-[var(--hover)]"
+                    onClick={() => {
+                      if (entry.from_job) {
+                        setError("This line came from a job. Revert the stage instead")
+                        return
+                      }
+                      setEditingEntry(entry)
+                      setEntryOpen(true)
+                    }}
+                  >
+                    <td className="px-4 py-3 font-medium text-[var(--ink)]">{dayLabel(entry.entry_date)}</td>
+                    <td className="px-4 py-3 text-[var(--ink-muted)]">{entry.workers.map((worker) => worker.name).join(", ") || "—"}</td>
+                    <td className="px-4 py-3 text-[var(--ink-muted)]">{amount(entry.output_quantity)} {entry.output_unit} {entry.output_name}</td>
+                    <td className="px-4 py-3 text-[var(--ink-muted)]">{entry.input_name ? `${amount(entry.input_quantity)} ${entry.input_unit ?? ""} ${entry.input_name}` : "—"}</td>
+                    <td className="px-4 py-3 text-[var(--ink-muted)]">{Number(entry.scrap_quantity) > 0 ? `${amount(entry.scrap_quantity)} ${entry.scrap_unit ?? entry.output_unit}` : "—"}</td>
+                    <td className="px-4 py-3 text-[var(--ink-soft)]">{entry.notes ?? ""}{entry.from_job ? " · From job" : ""}</td>
+                    <td className="px-4 py-3 text-[var(--ink-soft)]">{entry.created_by_name ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </section>
         </div>
       )}
       {editJob ? (
         <Dialog open onOpenChange={(open) => { if (!open) setEditJob(null) }}>
-          <DialogContent className="production-dialog sm:max-w-lg border-gray-200 bg-white">
+          <DialogContent className="production-dialog sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle className="text-lg font-bold text-gray-900">Edit {editJob.product_name}</DialogTitle>
+              <DialogTitle className="text-lg font-medium text-[var(--ink)]">Edit {editJob.product_name}</DialogTitle>
             </DialogHeader>
             <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => void saveEdit(event)}>
               <Field label="Target quantity" required>
@@ -1651,9 +1847,9 @@ export function ProductionPage() {
               <Field label="Instructions" className="sm:col-span-2">
                 <Input value={editForm.notes} onChange={(event) => setEditForm({ ...editForm, notes: event.target.value })} />
               </Field>
-              <DialogFooter className="sm:col-span-2">
-                <Button type="button" variant="outline" onClick={() => setEditJob(null)}>Cancel</Button>
-                <Button type="submit" disabled={held} className="bg-green-600 text-white hover:bg-green-700">Save job</Button>
+              <DialogFooter className="gap-3 sm:col-span-2">
+                <Button type="button" variant="outline" className="h-10" onClick={() => setEditJob(null)}>Cancel</Button>
+                <Button type="submit" disabled={held} className="h-10">Save job</Button>
               </DialogFooter>
             </form>
           </DialogContent>
@@ -1664,19 +1860,10 @@ export function ProductionPage() {
         open={entryOpen}
         onOpenChange={setEntryOpen}
         departments={orderedOps}
-        presetOperationId={dept}
+        presetOperationId="all"
         initial={editingEntry}
         onSaved={() => void reloadFloor().catch((caught) => setError(errorMessage(caught)))}
       />
-    </div>
-  )
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-2xl border border-gray-200 bg-white px-3 py-2 shadow-xs">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">{label}</p>
-      <p className="mt-1 text-sm font-semibold text-gray-900">{value}</p>
     </div>
   )
 }
