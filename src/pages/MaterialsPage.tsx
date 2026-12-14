@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react"
+import { Link, useSearchParams } from "react-router-dom"
 import { Boxes, Loader2, Pencil, PlusCircle, Search } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
-import { Field, Notice, PageTitle, StatusBadge } from "@/components/plant-ui"
+import { Field, Notice, PageTitle } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -20,8 +21,79 @@ import { api, errorMessage, peek, type Page } from "@/lib/api"
 import { useFormBusy } from "@/lib/busy"
 import { useRefreshWhenShown } from "@/lib/visible"
 import { cn } from "@/lib/utils"
+import { MaterialUseDialog } from "@/pages/MaterialRecordPage"
 
 type Named = { id: string; name: string }
+type Category = Named & { parent_id?: string | null }
+
+const FAMILIES = ["pharma", "pl", "circle", "bought parts"]
+
+function familyOf(categories: Category[], id: string) {
+  const names: string[] = []
+  const seen = new Set<string>()
+  let current = categories.find((row) => row.id === id)
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id)
+    names.push(current.name.trim().toLowerCase())
+    const parentId = current.parent_id
+    current = parentId ? categories.find((row) => row.id === parentId) : undefined
+  }
+  return [...names].reverse().find((name) => FAMILIES.includes(name)) ?? ""
+}
+
+function kindFor(family: string) {
+  return family === "pharma" || family === "pl" ? "sheet" : "other"
+}
+
+type FamilyFilter = "all" | "circle" | "pl" | "pharma" | "others"
+
+const FAMILY_FILTERS: { id: FamilyFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "circle", label: "Circle" },
+  { id: "pl", label: "PL" },
+  { id: "pharma", label: "Pharma" },
+  { id: "others", label: "Others" },
+]
+
+function bucketOf(categories: Category[], id: string | null): FamilyFilter {
+  const family = familyOf(categories, id ?? "")
+  if (family === "circle" || family === "pl" || family === "pharma") return family
+  return "others"
+}
+
+function isBoughtPart(categories: Category[], id: string | null) {
+  return familyOf(categories, id ?? "") === "bought parts"
+}
+
+function availableTone(status: string | null | undefined) {
+  return (status ?? "").includes("low") ? "text-[#f47067]" : "text-[var(--ink)]"
+}
+
+function inUse(row: { held?: string | null; stock_status?: string | null }) {
+  if (Number(row.held ?? 0) > 0) return true
+  const status = row.stock_status ?? ""
+  return status.includes("in_use") || status.includes("being_manufactured")
+}
+
+function parentCategory(categories: Category[], id: string | null) {
+  const current = categories.find((row) => row.id === id)
+  if (!current) return undefined
+  if (!current.parent_id) return current
+  return categories.find((row) => row.id === current.parent_id) ?? current
+}
+
+function childCategory(categories: Category[], id: string | null) {
+  const current = categories.find((row) => row.id === id)
+  if (!current?.parent_id) return undefined
+  return current
+}
+
+function subsFor(categories: Category[], family: FamilyFilter) {
+  return categories.filter((row) => {
+    if (!row.parent_id) return false
+    return family === "all" || bucketOf(categories, row.id) === family
+  })
+}
 type Supplier = { id: string; supplier_company_name: string; supply_kind: string }
 type Material = {
   id: string
@@ -31,6 +103,7 @@ type Material = {
   quantity: string
   alert_quantity: string
   available?: string | null
+  held?: string | null
   stock_status?: string | null
   purchase_price?: string | null
   description: string | null
@@ -69,10 +142,13 @@ export function MaterialsPage() {
     () => peek<Page<Material>>("/api/raw-materials/?page=1&page_size=100&q=")?.items ?? [],
   )
   const [units, setUnits] = useState<Named[]>([])
-  const [categories, setCategories] = useState<Named[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
+  const [params, setParams] = useSearchParams()
+  const boughtOnly = params.get("view") === "bought"
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [query, setQuery] = useState("")
-  const [group, setGroup] = useState<"core" | "other" | "all">("core")
+  const [family, setFamily] = useState<FamilyFilter>("all")
+  const [subsOn, setSubsOn] = useState<string[]>([])
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(
     () => peek<Page<Material>>("/api/raw-materials/?page=1&page_size=100&q=") === undefined,
@@ -80,7 +156,10 @@ export function MaterialsPage() {
   const [searching, setSearching] = useState(false)
   const { busy, guard } = useFormBusy()
   const [showCreate, setShowCreate] = useState(false)
+  const [showBought, setShowBought] = useState(false)
+  const [boughtName, setBoughtName] = useState("")
   const [editing, setEditing] = useState<Material | null>(null)
+  const [useId, setUseId] = useState<string | null>(null)
   const [adjustQty, setAdjustQty] = useState("")
   const [adjustReason, setAdjustReason] = useState("")
   const [form, setForm] = useState(emptyForm)
@@ -91,7 +170,7 @@ export function MaterialsPage() {
     const [materials, unitPage, categoryPage, supplierPage] = await Promise.all([
       api<Page<Material>>(`/api/raw-materials/?page=1&page_size=100&q=${encodeURIComponent(search)}`),
       api<Page<Named>>("/api/measurement-units?page=1&page_size=100"),
-      api<Page<Named>>("/api/raw-materials/categories?page=1&page_size=100"),
+      api<Page<Category>>("/api/raw-materials/categories?page=1&page_size=100"),
       api<Page<Supplier>>("/api/suppliers?page=1&page_size=100"),
     ])
     setRows(materials.items)
@@ -115,9 +194,11 @@ export function MaterialsPage() {
   useRefreshWhenShown("/materials", () => load(), (caught) => setError(errorMessage(caught)))
 
   function payload() {
+    const family = familyOf(categories, form.category_id)
+    const metal = family === "pharma" || family === "pl" || family === "circle"
     return {
       name: form.name,
-      kind: form.kind,
+      kind: kindFor(family),
       stock_group: form.stock_group,
       quantity: form.quantity,
       alert_quantity: form.alert_quantity,
@@ -127,10 +208,25 @@ export function MaterialsPage() {
       price: form.purchase_price,
       purchase_price: form.purchase_price,
       description: form.description || null,
-      thickness: form.kind === "sheet" ? form.thickness || null : null,
-      grade: form.kind === "sheet" ? form.grade || null : null,
-      size: form.kind === "sheet" ? form.size || null : null,
+      thickness: metal ? form.thickness || null : null,
+      grade: family === "pl" ? form.grade || null : null,
+      size: metal ? form.size || null : null,
     }
+  }
+
+  async function addCategory(name: string, parentId: string | null) {
+    const created = await api<Category>("/api/raw-materials/categories", {
+      method: "POST",
+      body: JSON.stringify({ name, parent_id: parentId }),
+    })
+    setCategories((current) => [...current, created].sort((left, right) => left.name.localeCompare(right.name)))
+    setForm((current) => ({ ...current, category_id: created.id }))
+  }
+
+  async function addBoughtPart(name: string) {
+    await api("/api/raw-materials/bought-parts", { method: "POST", body: JSON.stringify({ name }) })
+    setParams({ view: "bought" })
+    void load().catch((caught) => setError(errorMessage(caught)))
   }
 
   async function create(event: FormEvent) {
@@ -203,19 +299,70 @@ export function MaterialsPage() {
     other: "tone tone-slate",
   }
 
-  const categoryName = (id: string | null) => categories.find((item) => item.id === id)?.name ?? "—"
   const supplierName = (id: string | null) =>
     suppliers.find((item) => item.id === id)?.supplier_company_name ?? "None"
+  const pool = boughtOnly ? rows.filter((row) => isBoughtPart(categories, row.category_id)) : rows
+  const subChoices = subsFor(categories, family).filter((item) => pool.some((row) => row.category_id === item.id))
+  const stockRows = pool.filter((row) => {
+    if (family !== "all" && bucketOf(categories, row.category_id) !== family) return false
+    if (subsOn.length > 0 && !subsOn.includes(row.category_id ?? "")) return false
+    return true
+  })
+
+  function pickFamily(next: FamilyFilter) {
+    setFamily(next)
+    setSubsOn([])
+  }
+
+  function toggleSub(id: string) {
+    setSubsOn((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]))
+  }
 
   return (
     <div className="space-y-6">
       <PageTitle
         title="Raw Materials & Stock"
-        hint="Raw steel coils, sheets, polishing consumables, and coatings used across floor operations."
+        hint="Circle blanks, PL offcuts, Pharma sheets, and bought parts such as stickers."
         icon={Boxes}
         badge={`${rows.length} Materials`}
         action={
           can("edit_inventory") ? (
+            <div className="flex flex-wrap gap-2">
+            <Dialog open={showBought} onOpenChange={setShowBought}>
+              <DialogTrigger asChild>
+                <Button type="button" variant="outline" className="rounded-xl border-gray-200 bg-white font-semibold text-gray-700">
+                  Add bought part
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-md border-gray-200 bg-white">
+                <DialogHeader>
+                  <DialogTitle className="text-lg font-bold text-gray-900">Bought part</DialogTitle>
+                </DialogHeader>
+                <form
+                  className="grid gap-4"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void guard(async () => {
+                      try {
+                        await addBoughtPart(boughtName.trim())
+                        setBoughtName("")
+                        setShowBought(false)
+                      } catch (caught) {
+                        setError(errorMessage(caught))
+                      }
+                    })
+                  }}
+                >
+                  <Field label="Name" required>
+                    <Input value={boughtName} required placeholder="Sticker, plate cover" onChange={(event) => setBoughtName(event.target.value)} />
+                  </Field>
+                  <DialogFooter>
+                    <Button type="button" variant="outline" onClick={() => setShowBought(false)}>Cancel</Button>
+                    <Button type="submit" disabled={busy || !boughtName.trim()}>Save</Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
             <Dialog open={showCreate} onOpenChange={setShowCreate}>
               <DialogTrigger asChild>
                 <Button
@@ -237,6 +384,7 @@ export function MaterialsPage() {
                   </div>
                 </DialogHeader>
                 <MaterialForm
+                  key="create"
                   form={form}
                   setForm={setForm}
                   units={units}
@@ -247,24 +395,60 @@ export function MaterialsPage() {
                   onSubmit={create}
                   onCancel={() => setShowCreate(false)}
                   busy={busy}
+                  onCreateCategory={addCategory}
                 />
               </DialogContent>
             </Dialog>
+            </div>
           ) : null
         }
       />
 
+      <label className="flex h-10 w-fit cursor-pointer items-center gap-3 text-sm font-medium text-[var(--ink)]">
+        Bought
+        <span className="relative inline-flex shrink-0">
+          <input
+            type="checkbox"
+            role="switch"
+            aria-label="Bought"
+            className="peer sr-only"
+            checked={boughtOnly}
+            onChange={(event) => setParams(event.target.checked ? { view: "bought" } : {})}
+          />
+          <span
+            className={cn(
+              "h-6 w-11 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--scheme)]",
+              boughtOnly ? "bg-[var(--scheme)]" : "bg-[var(--line-strong)]",
+            )}
+          />
+          <span
+            className={cn(
+              "absolute left-0.5 top-0.5 size-5 rounded-full bg-white transition-transform",
+              boughtOnly && "translate-x-5",
+            )}
+          />
+        </span>
+      </label>
+
       <div className="flex flex-wrap items-start gap-3">
-        <div className="flex h-fit flex-wrap gap-1 rounded-2xl border border-gray-100 bg-white p-2 shadow-sm">
-          {([
-            ["core", "Raw Material", rows.filter((row) => (row.stock_group || "core") === "core").length],
-            ["other", "Others", rows.filter((row) => row.stock_group === "other").length],
-            ["all", "All", rows.length],
-          ] as const).map(([id, label, count]) => (
-            <button key={id} type="button" className={cn("rounded-xl px-3 py-2 text-xs font-semibold", group === id ? "bg-teal-700 text-white" : "text-gray-600")} onClick={() => setGroup(id)}>
-              {label} ({count})
-            </button>
-          ))}
+        <div className="flex h-fit flex-wrap gap-2">
+          {FAMILY_FILTERS.map((item) => {
+            const count = item.id === "all" ? pool.length : pool.filter((row) => bucketOf(categories, row.category_id) === item.id).length
+            const on = family === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={cn(
+                  "h-10 rounded-md px-3 text-sm font-medium",
+                  on ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)]",
+                )}
+                onClick={() => pickFamily(item.id)}
+              >
+                {item.label} ({count})
+              </button>
+            )
+          })}
         </div>
       </div>
 
@@ -296,53 +480,79 @@ export function MaterialsPage() {
       {error ? <Notice variant="error">{error}</Notice> : null}
 
       {loading || searching ? (
-        <PageLoading label="Loading raw materials" variant="table" cols={7} count={6} />
+        <PageLoading label="Loading raw materials" variant="table" cols={6} count={6} />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">
-        <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50/60 px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-gray-50/60 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Boxes className="size-4 text-green-600" />
             <span className="text-xs font-bold uppercase tracking-wider text-gray-700">Raw Materials Inventory</span>
           </div>
-          <span className="text-xs font-semibold text-gray-500">{rows.length} stock items</span>
+          <span className="text-xs font-semibold text-gray-500">{stockRows.length} stock items</span>
         </div>
+        {subChoices.length > 0 ? (
+          <div className="flex flex-wrap gap-2 border-b border-gray-100 px-5 py-3">
+            {subChoices.map((item) => {
+              const parent = categories.find((row) => row.id === item.parent_id)
+              const on = subsOn.includes(item.id)
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={on}
+                  className={cn(
+                    "h-10 rounded-md px-3 text-sm font-medium",
+                    on ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)]",
+                  )}
+                  onClick={() => toggleSub(item.id)}
+                >
+                  {family === "all" && parent ? `${parent.name} / ${item.name}` : item.name}
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow className="border-b border-gray-100 bg-gray-50/30">
                 <TableHead className="font-semibold text-gray-600">Material Name</TableHead>
-                <TableHead className="font-semibold text-gray-600">Category</TableHead>
-                <TableHead className="font-semibold text-gray-600">Supplier</TableHead>
-                <TableHead className="font-semibold text-gray-600">Classification</TableHead>
-                <TableHead className="text-right font-semibold text-gray-600">Physical On Hand</TableHead>
-                <TableHead className="text-right font-semibold text-gray-600">Free / Available</TableHead>
-                <TableHead className="text-center font-semibold text-gray-600">Stock Level</TableHead>
+                <TableHead className="text-center font-semibold text-gray-600">Category</TableHead>
+                <TableHead className="text-center font-semibold text-gray-600">Sub</TableHead>
+                <TableHead className="text-center font-semibold text-gray-600">Supplier</TableHead>
+                <TableHead className="text-center font-semibold text-gray-600">Classification</TableHead>
+                <TableHead className="text-center font-semibold text-gray-600">Free / Available</TableHead>
                 {prices ? <TableHead className="text-right font-semibold text-gray-600">Purchase Price</TableHead> : null}
                 {can("edit_inventory") ? <TableHead /> : null}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.length === 0 ? (
+              {stockRows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7 + (prices ? 1 : 0) + (can("edit_inventory") ? 1 : 0)} className="py-8 text-center text-xs text-gray-400">
+                  <TableCell colSpan={6 + (prices ? 1 : 0) + (can("edit_inventory") ? 1 : 0)} className="py-8 text-center text-xs text-gray-400">
                     No raw materials match the query.
                   </TableCell>
                 </TableRow>
               ) : (
-                rows.filter((row) => group === "all" || (row.stock_group || "core") === group).map((row) => (
+                stockRows.map((row) => (
                   <TableRow key={row.id} className="border-b border-gray-100 hover:bg-gray-50/70 transition-colors">
                     <TableCell className="font-semibold text-gray-900">
                       <div>
-                        <p>{row.name}{row.is_remnant ? " · remnant" : ""}</p>
+                        <p>
+                          <Link className="hover:text-[var(--scheme)]" to={`/materials/${row.id}`}>
+                            {row.name}{row.is_remnant ? " · remnant" : ""}
+                          </Link>
+                        </p>
                         {[row.thickness, row.grade, row.size].filter(Boolean).length > 0 ? (
                           <p className="text-xs font-normal text-gray-500">{[row.thickness, row.grade, row.size].filter(Boolean).join(" · ")}</p>
                         ) : null}
                         {row.description ? <p className="text-xs font-normal text-gray-500">{row.description}</p> : null}
                       </div>
                     </TableCell>
-                    <TableCell className="text-gray-600">{categoryName(row.category_id)}</TableCell>
-                    <TableCell className="text-gray-600">{supplierName(row.supplier_id)}</TableCell>
-                    <TableCell>
+                    <TableCell className="text-center text-gray-600">{parentCategory(categories, row.category_id)?.name ?? "—"}</TableCell>
+                    <TableCell className="text-center text-gray-600">{childCategory(categories, row.category_id)?.name ?? "—"}</TableCell>
+                    <TableCell className="text-center text-gray-600">{supplierName(row.supplier_id)}</TableCell>
+                    <TableCell className="text-center">
                       <span
                         className={cn(
                           "inline-block rounded-md border px-2 py-0.5 text-xs font-semibold capitalize",
@@ -352,10 +562,20 @@ export function MaterialsPage() {
                         {row.kind}
                       </span>
                     </TableCell>
-                    <TableCell className="text-right font-medium text-gray-700">{row.quantity}</TableCell>
-                    <TableCell className="text-right font-bold text-green-600">{row.available ?? row.quantity}</TableCell>
                     <TableCell className="text-center">
-                      <StatusBadge status={row.stock_status ?? "normal"} />
+                      <button
+                        type="button"
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-md px-2 font-medium"
+                        onClick={() => setUseId(row.id)}
+                      >
+                        {inUse(row) ? (
+                          <span
+                            className="size-1.5 shrink-0 rounded-full bg-[#e6b325] shadow-[0_0_8px_2px_rgba(230,179,37,0.85)]"
+                            title="In use"
+                          />
+                        ) : null}
+                        <span className={availableTone(row.stock_status)}>{row.available ?? row.quantity}</span>
+                      </button>
                     </TableCell>
                     {prices ? (
                       <TableCell className="text-right font-semibold text-gray-900">
@@ -379,6 +599,8 @@ export function MaterialsPage() {
       </div>
       )}
 
+      <MaterialUseDialog materialId={useId} onClose={() => setUseId(null)} />
+
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="sm:max-w-2xl border-gray-200 bg-white">
           <FormBusy show={busy} />
@@ -386,6 +608,7 @@ export function MaterialsPage() {
             <DialogTitle className="text-lg font-bold text-gray-900">Edit raw material</DialogTitle>
           </DialogHeader>
           <MaterialForm
+            key={editing?.id ?? "edit"}
             form={form}
             setForm={setForm}
             units={units}
@@ -396,6 +619,7 @@ export function MaterialsPage() {
             onSubmit={saveEdit}
             onCancel={() => setEditing(null)}
             busy={busy}
+            onCreateCategory={addCategory}
             counted={{ delta: adjustQty, reason: adjustReason, onDelta: setAdjustQty, onReason: setAdjustReason }}
           />
         </DialogContent>
@@ -415,20 +639,28 @@ function MaterialForm({
   onSubmit,
   onCancel,
   busy,
+  onCreateCategory,
   counted,
 }: {
   form: typeof emptyForm
   setForm: (value: typeof emptyForm) => void
   units: Named[]
-  categories: Named[]
+  categories: Category[]
   suppliers: Supplier[]
   prices: boolean
   submitLabel: string
   onSubmit: (event: FormEvent) => void
   onCancel: () => void
   busy: boolean
+  onCreateCategory: (name: string, parentId: string | null) => Promise<void>
   counted?: { delta: string; reason: string; onDelta: (value: string) => void; onReason: (value: string) => void }
 }) {
+  const [typeName, setTypeName] = useState("")
+  const [childName, setChildName] = useState("")
+  const family = familyOf(categories, form.category_id)
+  const metal = family === "pharma" || family === "pl" || family === "circle"
+  const gradeChoices = ["202", "204"]
+  const [customGrade, setCustomGrade] = useState(() => form.grade !== "" && !gradeChoices.includes(form.grade))
   return (
     <form className="mt-2 grid gap-4 sm:grid-cols-2" onSubmit={(event) => void onSubmit(event)}>
       <Field label="Material Name" required className="sm:col-span-2">
@@ -439,20 +671,51 @@ function MaterialForm({
           onChange={(event) => setForm({ ...form, name: event.target.value })}
         />
       </Field>
-      <Field label="Category" required>
+      <Field label="Category" required className="sm:col-span-2">
         <select
           className={selectClass}
           required
           value={form.category_id}
-          onChange={(event) => setForm({ ...form, category_id: event.target.value })}
+          onChange={(event) => setForm({ ...form, category_id: event.target.value, grade: "" })}
         >
           <option value="">Select a category</option>
-          {categories.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
-            </option>
-          ))}
+          {categories.map((category) => {
+            const parent = categories.find((row) => row.id === category.parent_id)
+            return (
+              <option key={category.id} value={category.id}>
+                {parent ? `${parent.name} / ${category.name}` : category.name}
+              </option>
+            )
+          })}
         </select>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <div className="flex gap-2">
+            <Input value={typeName} placeholder="New type" onChange={(event) => setTypeName(event.target.value)} />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !typeName.trim()}
+              onClick={() => {
+                void onCreateCategory(typeName.trim(), null).then(() => setTypeName(""))
+              }}
+            >
+              Add type
+            </Button>
+          </div>
+          <div className="flex gap-2">
+            <Input value={childName} placeholder="Subcategory" onChange={(event) => setChildName(event.target.value)} />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !childName.trim() || !form.category_id}
+              onClick={() => {
+                void onCreateCategory(childName.trim(), form.category_id).then(() => setChildName(""))
+              }}
+            >
+              Add subcategory
+            </Button>
+          </div>
+        </div>
       </Field>
       <Field label="Supplier" hint="None leaves it unlinked">
         <select
@@ -474,26 +737,36 @@ function MaterialForm({
           <option value="other">Others (rarely used)</option>
         </select>
       </Field>
-      <Field label="Material Classification" required>
-        <select className={selectClass} value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })}>
-          <option value="sheet">Steel Sheet / Plate / Coil</option>
-          <option value="polish">Polishing Paste / Compound</option>
-          <option value="color">Powder Coat / Colour Finish</option>
-          <option value="other">Hardware / Fastener / Other</option>
-        </select>
-      </Field>
-      {form.kind === "sheet" ? (
+      {metal ? (
         <>
           <Field label="Thickness">
             <Input value={form.thickness} onChange={(event) => setForm({ ...form, thickness: event.target.value })} placeholder="Optional" />
           </Field>
-          <Field label="Grade">
-            <Input value={form.grade} onChange={(event) => setForm({ ...form, grade: event.target.value })} placeholder="Optional" />
-          </Field>
-          <Field label="Size" className="sm:col-span-2">
+          <Field label="Size">
             <Input value={form.size} onChange={(event) => setForm({ ...form, size: event.target.value })} placeholder="Optional" />
           </Field>
         </>
+      ) : null}
+      {family === "pl" ? (
+        <Field label="Grade" className="sm:col-span-2">
+          <select
+            className={selectClass}
+            value={customGrade ? "other" : form.grade}
+            onChange={(event) => {
+              const next = event.target.value
+              setCustomGrade(next === "other")
+              setForm({ ...form, grade: next === "other" ? "" : next })
+            }}
+          >
+            <option value="">Select a grade</option>
+            <option value="202">202</option>
+            <option value="204">204</option>
+            <option value="other">Other grade</option>
+          </select>
+          {customGrade ? (
+            <Input className="mt-2" value={form.grade} placeholder="Type a grade" onChange={(event) => setForm({ ...form, grade: event.target.value })} />
+          ) : null}
+        </Field>
       ) : null}
       <Field label="Unit of Measurement">
         <select

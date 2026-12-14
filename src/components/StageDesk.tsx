@@ -45,6 +45,8 @@ type DeskSend = {
   quantity: string
   sent_on: string
   still_out: string
+  weight_kg?: string | null
+  returned_weight_kg?: string | null
 }
 
 type DeskStage = {
@@ -97,6 +99,8 @@ export function StageDesk({
   const [vendorsStageId, setVendorsStageId] = useState<string | null>(null)
   const [vendorId, setVendorId] = useState("")
   const [sendQty, setSendQty] = useState("")
+  const [sendKg, setSendKg] = useState("")
+  const [backKg, setBackKg] = useState("")
   const [sentOn, setSentOn] = useState(() =>
     new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()),
   )
@@ -490,26 +494,28 @@ export function StageDesk({
               </button>
               <AccordionReveal open={vendorOpen}>
                 <div className="grid gap-4 border-t border-amber-500/20 p-4">
-                  <div className="grid gap-2.5 sm:grid-cols-4">
+                  <div className="grid gap-2.5 sm:grid-cols-5">
                     <select className={selectClass} disabled={vendorsLoading} value={vendorId} onChange={(event) => setVendorId(event.target.value)}>
                       <option value="">{vendorsLoading ? "Loading vendors…" : "Vendor"}</option>
                       {vendors.map((vendor) => (
                         <option key={vendor.id} value={vendor.id}>{vendor.name}</option>
                       ))}
                     </select>
-                    <Input type="number" min="0" step="any" className="h-10" placeholder="Qty leaving" value={sendQty} onChange={(event) => setSendQty(event.target.value)} />
+                    <Input type="number" min="0" step="any" className="h-10" placeholder="Pieces leaving" value={sendQty} onChange={(event) => setSendQty(event.target.value)} />
+                    <Input type="number" min="0" step="any" className="h-10" placeholder="Kilograms leaving" value={sendKg} onChange={(event) => setSendKg(event.target.value)} />
                     <Input type="date" className="h-10" value={sentOn} onChange={(event) => setSentOn(event.target.value)} />
                     <ConfirmButton
                       type="button"
                       variant="outline"
                       confirmed={confirmPulse.confirmed && lastPulse === "send"}
                       confirmedLabel="Sent Out"
-                      disabled={busy || !open || !vendorId || !(Number(sendQty) > 0)}
+                      disabled={busy || !open || !vendorId || !(Number(sendQty) > 0) || !(Number(sendKg) > 0)}
                       className="h-10"
                       onClick={() =>
                         void send("send", `/stages/${stage.id}/send`, {
                           supplier_id: vendorId,
                           quantity: sendQty,
+                          weight_kg: sendKg,
                           sent_on: sentOn || null,
                         })
                       }
@@ -517,7 +523,22 @@ export function StageDesk({
                       Send out
                     </ConfirmButton>
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-4">
+                  {(stage.sends ?? []).length > 0 ? (
+                    <ul className="space-y-1 text-[11px] text-[var(--ink-soft)]">
+                      {(stage.sends ?? []).map((row) => {
+                        const sent = row.weight_kg == null ? null : Number(row.weight_kg)
+                        const back = Number(row.returned_weight_kg || 0)
+                        const gap = sent == null ? null : sent - back
+                        return (
+                          <li key={row.id}>
+                            {row.supplier_name}: {row.quantity} pieces, {sent == null ? "—" : sent} kg sent, {back} kg back
+                            {gap != null ? ` · ${gap} kg difference` : ""}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  ) : null}
+                  <div className="grid gap-2.5 sm:grid-cols-5">
                     <select className={selectClass} value={sendId} onChange={(event) => setSendId(event.target.value)}>
                       <option value="">{openSends.length ? "Which send returned?" : "Nothing outside"}</option>
                       {openSends.map((row) => (
@@ -526,20 +547,22 @@ export function StageDesk({
                         </option>
                       ))}
                     </select>
-                    <Input type="number" min="0" step="any" className="h-10" placeholder="Good back" value={backGood} onChange={(event) => setBackGood(event.target.value)} />
-                    <Input type="number" min="0" step="any" className="h-10" placeholder="Rejected" value={backRejected} onChange={(event) => setBackRejected(event.target.value)} />
+                    <Input type="number" min="0" step="any" className="h-10" placeholder="Good pieces" value={backGood} onChange={(event) => setBackGood(event.target.value)} />
+                    <Input type="number" min="0" step="any" className="h-10" placeholder="Rejected pieces" value={backRejected} onChange={(event) => setBackRejected(event.target.value)} />
+                    <Input type="number" min="0" step="any" className="h-10" placeholder="Kilograms back" value={backKg} onChange={(event) => setBackKg(event.target.value)} />
                     <ConfirmButton
                       type="button"
                       variant="outline"
                       confirmed={confirmPulse.confirmed && lastPulse === "return"}
                       confirmedLabel="Received"
-                      disabled={busy || !open || !sendId || !(Number(backGood) > 0 || Number(backRejected) > 0)}
+                      disabled={busy || !open || !sendId || !(Number(backGood) > 0 || Number(backRejected) > 0) || backKg.trim() === ""}
                       className="h-10"
                       onClick={() =>
                         void send("return", `/stages/${stage.id}/return`, {
                           send_id: sendId,
                           good_quantity: backGood || "0",
                           rejected_quantity: backRejected || "0",
+                          returned_weight_kg: backKg || "0",
                         })
                       }
                     >

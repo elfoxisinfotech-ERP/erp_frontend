@@ -70,7 +70,14 @@ type DailyWork = {
 
 type PurchaseTile = { suppliers: number; places: string[]; spend: string | null }
 type SalesTile = { customers: number; places: string[]; profit: string | null; bundles: number }
-type ReadyPiece = { name: string; on_hand: string; price: string | null; profit_each: string | null }
+type ReadyPiece = {
+  name: string
+  on_hand: string
+  available?: string
+  price: string | null
+  profit_each: string | null
+}
+type StockSort = "qty" | "price" | "each"
 type IncomingRow = { supplier: string; status: string; amount: string | null; load: string; created_at: string }
 type MoneySide = { count: number; amount: string | null; names: string[] }
 type UnpaidSplit = { gst: MoneySide; non_gst: MoneySide }
@@ -148,18 +155,30 @@ export function DashboardPage() {
   const { user } = useAuth()
   const shown = useLocation().pathname === "/dashboard"
   const [period, setPeriod] = useState<Period>("today")
-  const [data, setData] = useState<Dashboard | null>(() => peek<Dashboard>("/api/dashboard?period=today") ?? peek<Dashboard>("/api/dashboard") ?? null)
+  const [stockSort, setStockSort] = useState<StockSort>("qty")
+  const [data, setData] = useState<Dashboard | null>(() => peek<Dashboard>("/api/dashboard?period=today&stock_sort=qty") ?? peek<Dashboard>("/api/dashboard?period=today") ?? peek<Dashboard>("/api/dashboard") ?? null)
   const [error, setError] = useState("")
-  const [loading, setLoading] = useState(() => peek<Dashboard>("/api/dashboard?period=today") === undefined && peek<Dashboard>("/api/dashboard") === undefined)
+  const [loading, setLoading] = useState(() => peek<Dashboard>("/api/dashboard?period=today&stock_sort=qty") === undefined && peek<Dashboard>("/api/dashboard?period=today") === undefined && peek<Dashboard>("/api/dashboard") === undefined)
   const [refreshing, setRefreshing] = useState(false)
   const [rangeOpen, setRangeOpen] = useState(false)
   const [dockRange, setDockRange] = useState(false)
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
   const rangeAnchor = useRef<HTMLDivElement>(null)
 
+  function pickStockSort(next: StockSort) {
+    setStockSort(next)
+    const cached = peek<Dashboard>(`/api/dashboard?period=${period}&stock_sort=${next}`)
+    if (cached) {
+      setData(cached)
+      setRefreshing(false)
+    } else if (data) {
+      setRefreshing(true)
+    }
+  }
+
   function pickPeriod(next: Period) {
     setPeriod(next)
-    const cached = peek<Dashboard>(`/api/dashboard?period=${next}`)
+    const cached = peek<Dashboard>(`/api/dashboard?period=${next}&stock_sort=${stockSort}`)
     if (cached) {
       setData(cached)
       setLoading(false)
@@ -171,7 +190,7 @@ export function DashboardPage() {
 
   useEffect(() => {
     let stop = false
-    api<Dashboard>(`/api/dashboard?period=${period}`)
+    api<Dashboard>(`/api/dashboard?period=${period}&stock_sort=${stockSort}`)
       .then((row) => {
         if (!stop) setData(row)
       })
@@ -187,7 +206,7 @@ export function DashboardPage() {
     return () => {
       stop = true
     }
-  }, [period])
+  }, [period, stockSort])
 
   useEffect(() => {
     if (!shown) return
@@ -256,7 +275,7 @@ export function DashboardPage() {
       ) : (
         <div className={cn("bento-grid transition-opacity duration-200", refreshing && "opacity-75")}>
           {/* Row 1–2: Daily Work (1x2) + Ready Stock (2x1) + Purchase (1x1) + Sales (1x1) */}
-          <DashboardTiles data={data} money={money} period={period} />
+          <DashboardTiles data={data} money={money} period={period} stockSort={stockSort} onStockSort={pickStockSort} />
 
           {/* Row 5–6 alongside Total sales & Unpaid invoices: Production Stage Distribution (2x1 vertical) */}
           <BentoBlock size="2x1" interactive={false} className="justify-between">
@@ -417,7 +436,35 @@ function compact(value: string | number | null | undefined, money = false) {
   return `${sign}${prefix}${absolute.toLocaleString("en-IN", { maximumFractionDigits: money ? 0 : 3 })}`
 }
 
-function DashboardTiles({ data, money, period }: { data: Dashboard | null; money: boolean; period: Period }) {
+function SortHead({ label, active, onPick }: { label: string; active: boolean; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={active ? "font-medium text-[var(--scheme)]" : "font-medium text-[var(--ink-soft)]"}
+      onClick={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        onPick()
+      }}
+    >
+      {label}
+    </button>
+  )
+}
+
+function DashboardTiles({
+  data,
+  money,
+  period,
+  stockSort,
+  onStockSort,
+}: {
+  data: Dashboard | null
+  money: boolean
+  period: Period
+  stockSort: StockSort
+  onStockSort: (sort: StockSort) => void
+}) {
   const daily = data?.daily_work
   const purchase = data?.purchase_tile
   const sales = data?.sales_tile
@@ -507,9 +554,15 @@ function DashboardTiles({ data, money, period }: { data: Dashboard | null; money
               <tr className="text-[10px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
                 <th />
                 <th className="pb-1.5 text-left font-medium">Product</th>
-                <th className="pb-1.5 text-right font-medium">Qty</th>
-                <th className="pb-1.5 text-right font-medium">Price</th>
-                <th className="pb-1.5 text-right font-medium">Each</th>
+                <th className="pb-1.5 text-right font-medium">
+                  <SortHead label="Qty" active={stockSort === "qty"} onPick={() => onStockSort("qty")} />
+                </th>
+                <th className="pb-1.5 text-right font-medium">
+                  {money ? <SortHead label="Price" active={stockSort === "price"} onPick={() => onStockSort("price")} /> : "Price"}
+                </th>
+                <th className="pb-1.5 text-right font-medium">
+                  {money ? <SortHead label="Each" active={stockSort === "each"} onPick={() => onStockSort("each")} /> : "Each"}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--line)]">
@@ -519,7 +572,7 @@ function DashboardTiles({ data, money, period }: { data: Dashboard | null; money
                 <tr key={item.name}>
                   <td className="py-2"><RankMark place={index + 1} /></td>
                   <td className="truncate py-2 pr-1 text-[var(--ink)]" title={item.name}>{item.name}</td>
-                  <td className="py-2 text-right tabular-nums text-[var(--ink-muted)]">{compact(item.on_hand)}</td>
+                  <td className="py-2 text-right tabular-nums text-[var(--ink-muted)]">{compact(item.available ?? item.on_hand)}</td>
                   <td className="py-2 text-right tabular-nums text-[var(--ink-muted)]">{money ? compact(item.price, true) : "—"}</td>
                   <td className="py-2 text-right tabular-nums text-[var(--ink-muted)]">{money ? compact(item.profit_each, true) : "—"}</td>
                 </tr>
@@ -851,7 +904,7 @@ function TradingBlock({ money }: { money: boolean }) {
   const figure = (value: string | null | undefined) => (value == null ? "—" : `₹${Number(value).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`)
 
   return (
-    <BentoBlock size="1x2" to="/trading" reveal>
+    <BentoBlock size="1x2" to="/products?view=bought" reveal>
       <BlockLabel>Trading (this month)</BlockLabel>
       <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div>

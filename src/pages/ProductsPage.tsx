@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
+import { Link, useSearchParams } from "react-router-dom"
 import {
   Boxes,
   Eye,
@@ -12,7 +13,7 @@ import {
 import { useAuth } from "@/auth/AuthContext"
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
 import { ProductRecipeEditor, type Option, type RecipeLine, type RouteStep } from "@/components/ProductRecipeEditor"
-import { Field, Notice, PageTitle, StatusBadge } from "@/components/plant-ui"
+import { Field, Notice, PageTitle, StatCard, StatusBadge } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -55,6 +56,54 @@ type Product = {
 }
 type Component = RecipeLine & { id: string }
 type Mode = "create" | "edit" | "view" | "detail"
+type CatalogSpan = "none" | "month" | "days30" | "range"
+type ActivityRow = { product_id: string; made_qty: string; customers: string[] }
+type TradeItem = {
+  kind: string
+  id: string
+  name: string
+  sku: string | null
+  available: string
+  bought_qty: string
+  sold_qty: string
+  incoming_qty: string
+  supplier_names: string
+}
+type TradeSummary = {
+  revenue: string | null
+  cost: string | null
+  profit: string | null
+  margin_pct: string | null
+  incoming_orders: number
+  incoming_qty: string
+}
+
+function istDay(shift = 0) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date())
+  const [year, month, day] = parts.split("-").map(Number)
+  const next = new Date(Date.UTC(year, month - 1, day + shift))
+  return next.toISOString().slice(0, 10)
+}
+
+function spanDates(span: CatalogSpan, from: string, to: string) {
+  const today = istDay(0)
+  if (span === "month") return { from: `${today.slice(0, 8)}01`, to: today }
+  if (span === "days30") return { from: istDay(-29), to: today }
+  if (span === "range" && from && to) return { from, to }
+  return null
+}
+
+function rupee(value: string | null) {
+  if (value == null) return "—"
+  const amount = Number(value)
+  const sign = amount < 0 ? "-" : ""
+  return `${sign}₹${Math.abs(amount).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`
+}
 
 const selectClass =
   "h-9 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 shadow-xs focus:border-green-600 focus:ring-2 focus:ring-green-500/20 focus:outline-none"
@@ -108,6 +157,15 @@ export function ProductsPage() {
   const [route, setRoute] = useState<RouteStep[]>([])
   const [recipeLoading, setRecipeLoading] = useState(false)
   const recipeReq = useRef(0)
+  const [params, setParams] = useSearchParams()
+  const listView = params.get("view") === "bought" ? "bought" : "stock"
+  const [span, setSpan] = useState<CatalogSpan>("none")
+  const [fromDay, setFromDay] = useState("")
+  const [toDay, setToDay] = useState("")
+  const [activity, setActivity] = useState<Record<string, ActivityRow>>({})
+  const [trades, setTrades] = useState<TradeItem[]>([])
+  const [tradeSummary, setTradeSummary] = useState<TradeSummary | null>(null)
+  const range = spanDates(span, fromDay, toDay)
 
   async function load(search = query, asFilter = false) {
     if (asFilter) setSearching(true)
@@ -143,6 +201,47 @@ export function ProductsPage() {
     loadRecipeOptions().catch((caught) => setError(errorMessage(caught)))
   }, [])
   useRefreshWhenShown("/products", () => load(), (caught) => setError(errorMessage(caught)))
+
+  useEffect(() => {
+    if (listView !== "stock" || !range) {
+      setActivity({})
+      return
+    }
+    let stop = false
+    api<ActivityRow[]>(`/api/products/activity?date_from=${range.from}&date_to=${range.to}`)
+      .then((rows) => {
+        if (stop) return
+        const next: Record<string, ActivityRow> = {}
+        for (const row of rows) next[row.product_id] = row
+        setActivity(next)
+      })
+      .catch((caught) => {
+        if (!stop) setError(errorMessage(caught))
+      })
+    return () => {
+      stop = true
+    }
+  }, [listView, range?.from, range?.to])
+
+  useEffect(() => {
+    if (listView !== "bought") return
+    let stop = false
+    Promise.all([
+      api<TradeItem[]>("/api/trading/items"),
+      api<TradeSummary>("/api/trading/summary?period=month"),
+    ])
+      .then(([items, summary]) => {
+        if (stop) return
+        setTrades(items.filter((item) => item.kind === "product"))
+        setTradeSummary(summary)
+      })
+      .catch((caught) => {
+        if (!stop) setError(errorMessage(caught))
+      })
+    return () => {
+      stop = true
+    }
+  }, [listView])
 
   useEffect(() => {
     setForm((current) => ({
@@ -629,6 +728,47 @@ export function ProductsPage() {
         </DialogContent>
       </Dialog>
 
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Show">
+          <select
+            className={selectClass}
+            value={listView}
+            onChange={(event) => setParams(event.target.value === "bought" ? { view: "bought" } : {})}
+          >
+            <option value="stock">Catalog</option>
+            <option value="bought">Bought</option>
+          </select>
+        </Field>
+        {listView === "stock" ? (
+          <Field label="Made and sold">
+            <select className={selectClass} value={span} onChange={(event) => setSpan(event.target.value as CatalogSpan)}>
+              <option value="none">All dates</option>
+              <option value="month">This month</option>
+              <option value="days30">Last 30 days</option>
+              <option value="range">Date range</option>
+            </select>
+          </Field>
+        ) : null}
+      </div>
+      {listView === "stock" && span === "range" ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="From">
+            <Input type="date" value={fromDay} onChange={(event) => setFromDay(event.target.value)} />
+          </Field>
+          <Field label="To">
+            <Input type="date" value={toDay} onChange={(event) => setToDay(event.target.value)} />
+          </Field>
+        </div>
+      ) : null}
+      {listView === "bought" && tradeSummary ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard money label="Revenue this month" value={prices ? rupee(tradeSummary.revenue) : "—"} />
+          <StatCard money label="Cost this month" value={prices ? rupee(tradeSummary.cost) : "—"} />
+          <StatCard money label="Profit / loss" value={prices ? rupee(tradeSummary.profit) : "—"} hint={tradeSummary.margin_pct != null ? `${plain(Number(tradeSummary.margin_pct).toFixed(1))}% margin` : undefined} />
+          <StatCard label="Incoming" value={tradeSummary.incoming_orders} hint={`${Number(tradeSummary.incoming_qty)} units on open orders`} />
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-64 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
@@ -656,7 +796,39 @@ export function ProductsPage() {
 
       {error ? <Notice variant="error">{error}</Notice> : null}
 
-      {loading || searching ? (
+      {listView === "bought" ? (
+        <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">
+          <div className="border-b border-gray-100 px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-gray-700">Bought products</div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Item</TableHead>
+                <TableHead className="text-right">On hand</TableHead>
+                <TableHead className="text-right">Bought</TableHead>
+                <TableHead className="text-right">Sold</TableHead>
+                <TableHead className="text-right">Incoming</TableHead>
+                <TableHead>Suppliers</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {trades.length === 0 ? (
+                <TableRow><TableCell colSpan={7} className="py-8 text-center text-xs text-gray-400">No purchased products yet.</TableCell></TableRow>
+              ) : trades.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell className="font-semibold text-gray-900">{item.name}<p className="text-[11px] font-normal text-gray-500">{item.sku || "Purchased"}</p></TableCell>
+                  <TableCell className="text-right">{Number(item.available)}</TableCell>
+                  <TableCell className="text-right">{Number(item.bought_qty)}</TableCell>
+                  <TableCell className="text-right">{Number(item.sold_qty)}</TableCell>
+                  <TableCell className="text-right">{Number(item.incoming_qty)}</TableCell>
+                  <TableCell className="max-w-48 truncate">{item.supplier_names || "—"}</TableCell>
+                  <TableCell><Link className="text-xs font-semibold text-[var(--scheme)]" to={`/purchases?draft=product&item=${item.id}`}>Buy more</Link></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : loading || searching ? (
         <PageLoading label="Loading products" variant="table" cols={6} count={5} />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">
@@ -680,6 +852,8 @@ export function ProductsPage() {
                   <TableHead className="font-semibold text-gray-600">HSN</TableHead>
                   <TableHead className="text-right font-semibold text-gray-600">Physical On Hand</TableHead>
                   <TableHead className="text-right font-semibold text-gray-600">Free / Available</TableHead>
+                  {range ? <TableHead className="text-right font-semibold text-gray-600">Made</TableHead> : null}
+                  {range ? <TableHead className="font-semibold text-gray-600">Sold to</TableHead> : null}
                   <TableHead className="text-center font-semibold text-gray-600">Stock Level</TableHead>
                   {prices ? <TableHead className="text-right font-semibold text-gray-600">Unit Price</TableHead> : null}
                   <TableHead className="text-right font-semibold text-gray-600">Recipe</TableHead>
@@ -688,7 +862,7 @@ export function ProductsPage() {
               <TableBody>
                 {rows.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={prices ? 10 : 9} className="py-8 text-center text-xs text-gray-400">
+                    <TableCell colSpan={(prices ? 10 : 9) + (range ? 2 : 0)} className="py-8 text-center text-xs text-gray-400">
                       No products matching search query.
                     </TableCell>
                   </TableRow>
@@ -712,6 +886,16 @@ export function ProductsPage() {
                       <TableCell className="text-right font-bold text-green-600">
                         {withUnit(row.available ?? row.quantity, row.measurement_unit_id)}
                       </TableCell>
+                      {range ? (
+                        <TableCell className="text-right text-gray-700">
+                          {row.product_type === "purchased" ? "—" : activity[row.id]?.made_qty ?? "0"}
+                        </TableCell>
+                      ) : null}
+                      {range ? (
+                        <TableCell className="max-w-48 truncate text-gray-600">
+                          {(activity[row.id]?.customers ?? []).join(", ") || "—"}
+                        </TableCell>
+                      ) : null}
                       <TableCell className="text-center">
                         <StatusBadge status={row.stock_status ?? "normal"} />
                       </TableCell>
