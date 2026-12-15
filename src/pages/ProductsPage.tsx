@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
+import { Link, useSearchParams } from "react-router-dom"
 import {
   Boxes,
   Eye,
@@ -12,7 +13,7 @@ import {
 import { useAuth } from "@/auth/AuthContext"
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
 import { ProductRecipeEditor, type Option, type RecipeLine, type RouteStep } from "@/components/ProductRecipeEditor"
-import { Field, Notice, PageTitle, StatusBadge } from "@/components/plant-ui"
+import { Field, Notice, PageTitle, StatCard, StatusBadge } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -55,9 +56,46 @@ type Product = {
 }
 type Component = RecipeLine & { id: string }
 type Mode = "create" | "edit" | "view" | "detail"
+type TradeItem = {
+  kind: string
+  id: string
+  name: string
+  sku: string | null
+  available: string
+  bought_qty: string
+  sold_qty: string
+  incoming_qty: string
+  supplier_names: string
+}
+type TradeSummary = {
+  revenue: string | null
+  cost: string | null
+  profit: string | null
+  margin_pct: string | null
+  incoming_orders: number
+  incoming_qty: string
+}
+
+function rupee(value: string | null) {
+  if (value == null) return "—"
+  const amount = Number(value)
+  const sign = amount < 0 ? "-" : ""
+  return `${sign}₹${Math.abs(amount).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`
+}
 
 const selectClass =
   "h-9 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 shadow-xs focus:border-green-600 focus:ring-2 focus:ring-green-500/20 focus:outline-none"
+
+const SOURCE_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "manufactured", label: "Manufactured" },
+  { id: "purchased", label: "Purchased" },
+  { id: "both", label: "Both" },
+] as const
+
+function availableTone(status: string | null | undefined) {
+  return (status ?? "").includes("low") ? "text-[#f47067]" : "text-[var(--ink)]"
+}
 
 const blankForm = {
   product_name: "",
@@ -108,6 +146,12 @@ export function ProductsPage() {
   const [route, setRoute] = useState<RouteStep[]>([])
   const [recipeLoading, setRecipeLoading] = useState(false)
   const recipeReq = useRef(0)
+  const [params, setParams] = useSearchParams()
+  const listView = params.get("view") === "bought" ? "bought" : "stock"
+  const [source, setSource] = useState<(typeof SOURCE_FILTERS)[number]["id"]>("all")
+  const [trades, setTrades] = useState<TradeItem[]>([])
+  const [tradeSummary, setTradeSummary] = useState<TradeSummary | null>(null)
+  const boughtOnly = listView === "bought"
 
   async function load(search = query, asFilter = false) {
     if (asFilter) setSearching(true)
@@ -143,6 +187,26 @@ export function ProductsPage() {
     loadRecipeOptions().catch((caught) => setError(errorMessage(caught)))
   }, [])
   useRefreshWhenShown("/products", () => load(), (caught) => setError(errorMessage(caught)))
+
+  useEffect(() => {
+    if (listView !== "bought") return
+    let stop = false
+    Promise.all([
+      api<TradeItem[]>("/api/trading/items"),
+      api<TradeSummary>("/api/trading/summary?period=month"),
+    ])
+      .then(([items, summary]) => {
+        if (stop) return
+        setTrades(items.filter((item) => item.kind === "product"))
+        setTradeSummary(summary)
+      })
+      .catch((caught) => {
+        if (!stop) setError(errorMessage(caught))
+      })
+    return () => {
+      stop = true
+    }
+  }, [listView])
 
   useEffect(() => {
     setForm((current) => ({
@@ -323,6 +387,7 @@ export function ProductsPage() {
   }
 
   const readOnly = mode === "view"
+  const listed = source === "all" ? rows : rows.filter((row) => row.product_type === source)
   const title =
     mode === "create" ? "Add New Product" : mode === "edit" ? `Edit ${form.product_name}` : form.product_name
 
@@ -337,7 +402,7 @@ export function ProductsPage() {
           editor ? (
             <Button
               type="button"
-              className="rounded-xl bg-green-600 font-semibold text-white shadow-sm shadow-green-600/20 hover:bg-green-700 transition-all"
+              className="rounded-md bg-[var(--scheme)] font-semibold text-white hover:bg-[var(--scheme-hover)]"
               onClick={openCreate}
             >
               <PlusCircle className="mr-1.5 size-4" />
@@ -629,6 +694,64 @@ export function ProductsPage() {
         </DialogContent>
       </Dialog>
 
+      {listView === "bought" && tradeSummary ? (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard money label="Revenue this month" value={prices ? rupee(tradeSummary.revenue) : "—"} />
+          <StatCard money label="Cost this month" value={prices ? rupee(tradeSummary.cost) : "—"} />
+          <StatCard money label="Profit / loss" value={prices ? rupee(tradeSummary.profit) : "—"} hint={tradeSummary.margin_pct != null ? `${plain(Number(tradeSummary.margin_pct).toFixed(1))}% margin` : undefined} />
+          <StatCard label="Incoming" value={tradeSummary.incoming_orders} hint={`${Number(tradeSummary.incoming_qty)} units on open orders`} />
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-3">
+        {listView === "stock" ? (
+          <div className="flex h-fit flex-wrap gap-2">
+            {SOURCE_FILTERS.map((item) => {
+              const count = item.id === "all" ? rows.length : rows.filter((row) => row.product_type === item.id).length
+              const on = source === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={cn(
+                    "h-10 rounded-md px-3 text-sm font-medium",
+                    on ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)]",
+                  )}
+                  onClick={() => setSource(item.id)}
+                >
+                  {item.label} ({count})
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+        <label className="ml-auto flex h-10 w-fit cursor-pointer items-center gap-3 text-sm font-medium text-[var(--ink)]">
+          Bought
+          <span className="relative inline-flex shrink-0">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label="Bought"
+              className="peer sr-only"
+              checked={boughtOnly}
+              onChange={(event) => setParams(event.target.checked ? { view: "bought" } : {})}
+            />
+            <span
+              className={cn(
+                "h-6 w-11 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--scheme)]",
+                boughtOnly ? "bg-[var(--scheme)]" : "bg-[var(--line-strong)]",
+              )}
+            />
+            <span
+              className={cn(
+                "absolute left-0.5 top-0.5 size-5 rounded-full bg-white transition-transform",
+                boughtOnly && "translate-x-5",
+              )}
+            />
+          </span>
+        </label>
+      </div>
+
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-64 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" />
@@ -656,18 +779,50 @@ export function ProductsPage() {
 
       {error ? <Notice variant="error">{error}</Notice> : null}
 
-      {loading || searching ? (
+      {listView === "bought" ? (
+        <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+          <div className="border-b border-[var(--line)] px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-[var(--ink-soft)]">Bought products</div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Item</TableHead>
+                <TableHead className="text-right">On hand</TableHead>
+                <TableHead className="text-right">Bought</TableHead>
+                <TableHead className="text-right">Sold</TableHead>
+                <TableHead className="text-right">Incoming</TableHead>
+                <TableHead>Suppliers</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {trades.length === 0 ? (
+                <TableRow><TableCell colSpan={7} className="py-8 text-center text-xs text-gray-400">No purchased products yet.</TableCell></TableRow>
+              ) : trades.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell className="font-semibold text-gray-900">{item.name}<p className="text-[11px] font-normal text-gray-500">{item.sku || "Purchased"}</p></TableCell>
+                  <TableCell className="text-right">{Number(item.available)}</TableCell>
+                  <TableCell className="text-right">{Number(item.bought_qty)}</TableCell>
+                  <TableCell className="text-right">{Number(item.sold_qty)}</TableCell>
+                  <TableCell className="text-right">{Number(item.incoming_qty)}</TableCell>
+                  <TableCell className="max-w-48 truncate">{item.supplier_names || "—"}</TableCell>
+                  <TableCell><Link className="text-xs font-semibold text-[var(--scheme)]" to={`/purchases?draft=product&item=${item.id}`}>Buy more</Link></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : loading || searching ? (
         <PageLoading label="Loading products" variant="table" cols={6} count={5} />
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">
-          <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50/60 px-5 py-3.5">
+        <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+          <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-5 py-3.5">
             <div className="flex items-center gap-2">
-              <Boxes className="size-4 text-green-600" />
-              <span className="text-xs font-bold uppercase tracking-wider text-gray-700">
-                Inventory Stock
+              <Boxes className="size-4 text-[var(--scheme)]" />
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-soft)]">
+                Product catalog
               </span>
             </div>
-            <span className="text-xs font-semibold text-gray-500">{rows.length} items recorded</span>
+            <span className="text-xs font-semibold text-[var(--ink-soft)]">{listed.length} items recorded</span>
           </div>
           <div className="overflow-x-auto">
             <Table>
@@ -686,19 +841,19 @@ export function ProductsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.length === 0 ? (
+                {listed.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={prices ? 10 : 9} className="py-8 text-center text-xs text-gray-400">
                       No products matching search query.
                     </TableCell>
                   </TableRow>
                 ) : (
-                  rows.map((row) => (
+                  listed.map((row) => (
                     <TableRow key={row.id} className="border-b border-gray-100 hover:bg-gray-50/70 transition-colors">
                       <TableCell className="font-semibold text-gray-900">
-                        <button type="button" className="text-left hover:text-[var(--scheme)] hover:underline" onClick={() => void openExisting(row, "detail")}>
+                        <Link className="text-left hover:text-[var(--scheme)] hover:underline" to={`/products/${row.id}`}>
                           {row.product_name}
-                        </button>
+                        </Link>
                       </TableCell>
                       <TableCell className="font-mono text-xs text-gray-500">{row.sku_number}</TableCell>
                       <TableCell className="text-gray-600">
@@ -709,15 +864,15 @@ export function ProductsPage() {
                       </TableCell>
                       <TableCell className="font-mono text-xs text-gray-500">{row.hsn_code || "–"}</TableCell>
                       <TableCell className="text-right font-medium text-gray-700">{withUnit(row.quantity, row.measurement_unit_id)}</TableCell>
-                      <TableCell className="text-right font-bold text-green-600">
+                      <TableCell className={cn("text-right font-medium", availableTone(row.stock_status))}>
                         {withUnit(row.available ?? row.quantity, row.measurement_unit_id)}
                       </TableCell>
                       <TableCell className="text-center">
                         <StatusBadge status={row.stock_status ?? "normal"} />
                       </TableCell>
                       {prices ? (
-                        <TableCell className="text-right font-semibold text-gray-900">
-                          {row.sale_price_without_gst ? `₹${plain(row.sale_price_without_gst)}` : "–"}
+                        <TableCell className="text-right">
+                          {row.sale_price_without_gst ? <span className="money-figure">₹{plain(row.sale_price_without_gst)}</span> : "–"}
                         </TableCell>
                       ) : null}
                       <TableCell className="text-right">

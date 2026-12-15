@@ -108,7 +108,8 @@ export function demoAnswer(path: string, options: RequestInit = {}): unknown {
     }))
   }
   if (pathname === "/api/company") return companyAnswer(method, options)
-  if (pathname === "/api/dashboard") return dashboard()
+  if (pathname === "/api/dashboard") return dashboard(url)
+  if (pathname === "/api/products/activity") return productActivity()
   if (pathname === "/api/notifications/unread-count") {
     const store = load()
     return { count: store.notices.filter((row) => !row.read_at).length }
@@ -284,7 +285,25 @@ function saveInvoice(store: DemoStore, order: Row) {
   return invoice
 }
 
-function dashboard() {
+function productActivity() {
+  return [
+    { product_id: "demo-product-1", made_qty: "8", customers: ["Harbour Stores DEMO"] },
+  ]
+}
+
+function readyStock(url?: URL) {
+  const sort = url?.searchParams.get("stock_sort") || "qty"
+  const rows = [
+    { name: "Angle DEMO", on_hand: "40", available: "36", price: "180", profit_each: "70" },
+    { name: "Bracket DEMO", on_hand: "2", available: "2", price: "90", profit_each: "25" },
+    { name: "Plate DEMO", on_hand: "16", available: "16", price: "60", profit_each: "12" },
+    { name: "Rod DEMO", on_hand: "0", available: "0", price: "40", profit_each: "4" },
+  ]
+  const key = sort === "price" ? "price" : sort === "each" ? "profit_each" : "available"
+  return [...rows].sort((left, right) => Number(right[key]) - Number(left[key])).slice(0, 12)
+}
+
+function dashboard(url?: URL) {
   const store = load()
   return {
     role_name: "super_admin",
@@ -312,12 +331,7 @@ function dashboard() {
     },
     purchase_tile: { suppliers: 2, places: ["Maharashtra", "Gujarat"], spend: "14000" },
     sales_tile: { customers: 2, places: ["Maharashtra"], profit: "4200", bundles: 6 },
-    ready_stock: [
-      { name: "Angle DEMO", on_hand: "40", price: "180", profit_each: "70" },
-      { name: "Bracket DEMO", on_hand: "2", price: "90", profit_each: "25" },
-      { name: "Plate DEMO", on_hand: "16", price: "60", profit_each: "12" },
-      { name: "Rod DEMO", on_hand: "0", price: "40", profit_each: "4" },
-    ],
+    ready_stock: readyStock(url),
     approval_names: ["Bracket DEMO"],
     incoming: [
       { supplier: "Harbour Metals DEMO", status: "in_delivery", amount: "8000", load: "12", created_at: "2026-12-10T04:00:00Z" },
@@ -624,8 +638,10 @@ function seed(): DemoStore {
     { id: "demo-pcat-2", name: "Brackets DEMO" },
   ]
   const materialCategories: Row[] = [
-    { id: "demo-mcat-1", name: "Sheet DEMO" },
-    { id: "demo-mcat-2", name: "Bar DEMO" },
+    { id: "demo-mcat-1", name: "Pharma", parent_id: null },
+    { id: "demo-mcat-2", name: "Circle", parent_id: null },
+    { id: "demo-mcat-3", name: "PL", parent_id: null },
+    { id: "demo-mcat-4", name: "Bought parts", parent_id: null },
   ]
   const operations: Row[] = [
     { id: "demo-op-1", name: "Cutting DEMO" },
@@ -731,8 +747,8 @@ function seed(): DemoStore {
     },
     {
       id: "demo-material-2",
-      name: "Round bar DEMO",
-      kind: "bar",
+      name: "Round blank DEMO",
+      kind: "other",
       stock_group: "core",
       quantity: "40",
       alert_quantity: "10",

@@ -17,7 +17,9 @@ import { DepartmentsPage } from "@/pages/DepartmentsPage"
 import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage"
 import { LandingPage } from "@/pages/LandingPage"
 import { LoginPage } from "@/pages/LoginPage"
+import { MaterialRecordPage } from "@/pages/MaterialRecordPage"
 import { MaterialsPage } from "@/pages/MaterialsPage"
+import { ProductRecordPage } from "@/pages/ProductRecordPage"
 import { ProductionPage } from "@/pages/ProductionPage"
 import { ProductsPage } from "@/pages/ProductsPage"
 import { ProfilePage } from "@/pages/ProfilePage"
@@ -27,7 +29,6 @@ import { ResetPasswordPage } from "@/pages/ResetPasswordPage"
 import { SalesPage } from "@/pages/SalesPage"
 import { SettingsPage } from "@/pages/SettingsPage"
 import { StaffPage } from "@/pages/StaffPage"
-import { TradingPage } from "@/pages/TradingPage"
 import { WorkerTimelinePage } from "@/pages/WorkerTimelinePage"
 import { SuppliersPage } from "@/pages/SuppliersPage"
 
@@ -82,8 +83,10 @@ export default function App() {
         <Route path="people/:workerId" element={<WorkerTimelinePage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="products" element={<ProductsPage />} />
+        <Route path="products/:productId" element={<ProductRecordPage />} />
         <Route path="materials" element={<MaterialsPage />} />
-        <Route path="trading" element={<TradingPage />} />
+        <Route path="materials/:materialId" element={<MaterialRecordPage />} />
+        <Route path="trading" element={<Navigate to="/products?view=bought" replace />} />
         <Route path="bom" element={<Navigate to="/products" replace />} />
         <Route path="production" element={<ProductionPage />} />
         <Route path="suppliers" element={<SuppliersPage />} />
