@@ -404,33 +404,7 @@ export function MaterialsPage() {
         }
       />
 
-      <label className="flex h-10 w-fit cursor-pointer items-center gap-3 text-sm font-medium text-[var(--ink)]">
-        Bought
-        <span className="relative inline-flex shrink-0">
-          <input
-            type="checkbox"
-            role="switch"
-            aria-label="Bought"
-            className="peer sr-only"
-            checked={boughtOnly}
-            onChange={(event) => setParams(event.target.checked ? { view: "bought" } : {})}
-          />
-          <span
-            className={cn(
-              "h-6 w-11 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--scheme)]",
-              boughtOnly ? "bg-[var(--scheme)]" : "bg-[var(--line-strong)]",
-            )}
-          />
-          <span
-            className={cn(
-              "absolute left-0.5 top-0.5 size-5 rounded-full bg-white transition-transform",
-              boughtOnly && "translate-x-5",
-            )}
-          />
-        </span>
-      </label>
-
-      <div className="flex flex-wrap items-start gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex h-fit flex-wrap gap-2">
           {FAMILY_FILTERS.map((item) => {
             const count = item.id === "all" ? pool.length : pool.filter((row) => bucketOf(categories, row.category_id) === item.id).length
@@ -450,6 +424,31 @@ export function MaterialsPage() {
             )
           })}
         </div>
+        <label className="ml-auto flex h-10 w-fit cursor-pointer items-center gap-3 text-sm font-medium text-[var(--ink)]">
+          Bought
+          <span className="relative inline-flex shrink-0">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label="Bought"
+              className="peer sr-only"
+              checked={boughtOnly}
+              onChange={(event) => setParams(event.target.checked ? { view: "bought" } : {})}
+            />
+            <span
+              className={cn(
+                "h-6 w-11 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--scheme)]",
+                boughtOnly ? "bg-[var(--scheme)]" : "bg-[var(--line-strong)]",
+              )}
+            />
+            <span
+              className={cn(
+                "absolute left-0.5 top-0.5 size-5 rounded-full bg-white transition-transform",
+                boughtOnly && "translate-x-5",
+              )}
+            />
+          </span>
+        </label>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

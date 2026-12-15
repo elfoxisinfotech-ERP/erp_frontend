@@ -15,36 +15,11 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api, errorMessage } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { ItemRecordView, type ItemRecord } from "@/pages/ItemRecord"
 
-type Hold = { quantity: string; department: string; job_name: string; job_id: string | null }
-type Move = { at: string; quantity: string; reason: string; who: string; note: string | null }
-type Buy = { at: string; supplier: string; quantity: string; amount: string | null }
-export type MaterialMetrics = {
-  id: string
-  name: string
-  on_hand: string
-  available: string
-  held: string
-  minimum: string
-  short_by: string
-  in_use: boolean
-  purchase_price: string | null
-  stock_value: string | null
-  spent: string | null
-  holds: Hold[]
-  moves: Move[]
-  purchases: Buy[]
-}
-
-function when(value: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })
-}
-
-function money(value: string | null) {
-  if (value === null) return null
-  return <span className="money-figure">₹{value}</span>
+function shown(value: ItemRecord["on_hand"]) {
+  if (value === null || value === undefined) return "—"
+  return String(value)
 }
 
 function Figure({ label, value, tone }: { label: string; value: string; tone?: string }) {
@@ -56,15 +31,15 @@ function Figure({ label, value, tone }: { label: string; value: string; tone?: s
   )
 }
 
-export function MaterialFacts({ metrics }: { metrics: MaterialMetrics }) {
+export function MaterialFacts({ metrics }: { metrics: ItemRecord }) {
   const short = Number(metrics.short_by) > 0
   return (
     <div className="grid gap-6">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Figure label="On hand" value={metrics.on_hand} />
-        <Figure label="Available" value={metrics.available} />
-        <Figure label="Minimum" value={metrics.minimum} />
-        <Figure label="Short of minimum" value={metrics.short_by} tone={short ? "text-[#f47067]" : undefined} />
+        <Figure label="On hand" value={shown(metrics.on_hand)} />
+        <Figure label="Available" value={shown(metrics.available)} />
+        <Figure label="Minimum" value={shown(metrics.minimum)} />
+        <Figure label="Short of minimum" value={shown(metrics.short_by)} tone={short ? "text-[#f47067]" : undefined} />
       </div>
       <section className="grid gap-3">
         <h2 className="text-[13px] font-medium uppercase tracking-[0.4px] text-[var(--ink-soft)]">In use</h2>
@@ -84,7 +59,7 @@ export function MaterialFacts({ metrics }: { metrics: MaterialMetrics }) {
                 <TableRow key={`${hold.job_id ?? hold.job_name}-${hold.department}`}>
                   <TableCell>{hold.department}</TableCell>
                   <TableCell>{hold.job_name}</TableCell>
-                  <TableCell className="text-center">{hold.quantity}</TableCell>
+                  <TableCell className="text-center">{shown(hold.quantity)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -102,7 +77,7 @@ export function MaterialUseDialog({
   materialId: string | null
   onClose: () => void
 }) {
-  const [metrics, setMetrics] = useState<MaterialMetrics | null>(null)
+  const [metrics, setMetrics] = useState<ItemRecord | null>(null)
   const [error, setError] = useState("")
 
   useEffect(() => {
@@ -110,7 +85,7 @@ export function MaterialUseDialog({
     let stop = false
     setMetrics(null)
     setError("")
-    api<MaterialMetrics>(`/api/raw-materials/${materialId}/metrics`)
+    api<ItemRecord>(`/api/raw-materials/${materialId}/metrics`)
       .then((row) => {
         if (!stop) setMetrics(row)
       })
@@ -151,12 +126,12 @@ export function MaterialUseDialog({
 
 export function MaterialRecordPage() {
   const { materialId = "" } = useParams()
-  const [metrics, setMetrics] = useState<MaterialMetrics | null>(null)
+  const [metrics, setMetrics] = useState<ItemRecord | null>(null)
   const [error, setError] = useState("")
 
   useEffect(() => {
     let stop = false
-    api<MaterialMetrics>(`/api/raw-materials/${materialId}/metrics`)
+    api<ItemRecord>(`/api/raw-materials/${materialId}/metrics`)
       .then((row) => {
         if (!stop) setMetrics(row)
       })
@@ -182,71 +157,10 @@ export function MaterialRecordPage() {
     <div className="space-y-6">
       <PageTitle
         title={metrics.name}
-        hint="On hand, what is held, who moved it, and what was paid for it."
+        hint="Stock, cover, suppliers, and what the last 90 days suggest."
         crumbs={[{ label: "Raw materials", to: "/materials" }, { label: metrics.name }]}
       />
-      <MaterialFacts metrics={metrics} />
-      <section className="grid gap-3">
-        <h2 className="text-[13px] font-medium uppercase tracking-[0.4px] text-[var(--ink-soft)]">Purchases</h2>
-        <div className="flex flex-wrap gap-6">
-          {metrics.spent !== null ? <p className="text-sm text-[var(--ink-muted)]">Spent {money(metrics.spent)}</p> : null}
-          {metrics.stock_value !== null ? <p className="text-sm text-[var(--ink-muted)]">Stock value {money(metrics.stock_value)}</p> : null}
-        </div>
-        {metrics.purchases.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No purchase lines for this material.</p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>When</TableHead>
-                <TableHead>Supplier</TableHead>
-                <TableHead className="text-center">Qty</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {metrics.purchases.map((row) => (
-                <TableRow key={`${row.at}-${row.supplier}`}>
-                  <TableCell>{when(row.at)}</TableCell>
-                  <TableCell>{row.supplier}</TableCell>
-                  <TableCell className="text-center">{row.quantity}</TableCell>
-                  <TableCell className="text-right">{row.amount === null ? "—" : money(row.amount)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-        <p className="text-sm text-[var(--ink-muted)]">
-          Raw materials are not sold from this list, so there is no sales total here. Spent is what was paid on purchase lines.
-        </p>
-      </section>
-      <section className="grid gap-3">
-        <h2 className="text-[13px] font-medium uppercase tracking-[0.4px] text-[var(--ink-soft)]">Handling</h2>
-        {metrics.moves.length === 0 ? (
-          <p className="text-sm text-[var(--ink-muted)]">No stock movements yet.</p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>When</TableHead>
-                <TableHead>Who</TableHead>
-                <TableHead>Reason</TableHead>
-                <TableHead className="text-center">Qty</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {metrics.moves.map((row) => (
-                <TableRow key={`${row.at}-${row.reason}-${row.quantity}`}>
-                  <TableCell>{when(row.at)}</TableCell>
-                  <TableCell>{row.who}</TableCell>
-                  <TableCell className="capitalize">{row.reason.replaceAll("_", " ")}{row.note ? ` · ${row.note}` : ""}</TableCell>
-                  <TableCell className="text-center">{row.quantity}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </section>
+      <ItemRecordView record={metrics} />
     </div>
   )
 }

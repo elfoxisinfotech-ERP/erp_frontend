@@ -19,6 +19,7 @@ import { LandingPage } from "@/pages/LandingPage"
 import { LoginPage } from "@/pages/LoginPage"
 import { MaterialRecordPage } from "@/pages/MaterialRecordPage"
 import { MaterialsPage } from "@/pages/MaterialsPage"
+import { ProductRecordPage } from "@/pages/ProductRecordPage"
 import { ProductionPage } from "@/pages/ProductionPage"
 import { ProductsPage } from "@/pages/ProductsPage"
 import { ProfilePage } from "@/pages/ProfilePage"
@@ -82,6 +83,7 @@ export default function App() {
         <Route path="people/:workerId" element={<WorkerTimelinePage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="products" element={<ProductsPage />} />
+        <Route path="products/:productId" element={<ProductRecordPage />} />
         <Route path="materials" element={<MaterialsPage />} />
         <Route path="materials/:materialId" element={<MaterialRecordPage />} />
         <Route path="trading" element={<Navigate to="/products?view=bought" replace />} />

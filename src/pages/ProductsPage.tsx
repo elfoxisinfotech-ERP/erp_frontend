@@ -56,8 +56,6 @@ type Product = {
 }
 type Component = RecipeLine & { id: string }
 type Mode = "create" | "edit" | "view" | "detail"
-type CatalogSpan = "none" | "month" | "days30" | "range"
-type ActivityRow = { product_id: string; made_qty: string; customers: string[] }
 type TradeItem = {
   kind: string
   id: string
@@ -78,26 +76,6 @@ type TradeSummary = {
   incoming_qty: string
 }
 
-function istDay(shift = 0) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date())
-  const [year, month, day] = parts.split("-").map(Number)
-  const next = new Date(Date.UTC(year, month - 1, day + shift))
-  return next.toISOString().slice(0, 10)
-}
-
-function spanDates(span: CatalogSpan, from: string, to: string) {
-  const today = istDay(0)
-  if (span === "month") return { from: `${today.slice(0, 8)}01`, to: today }
-  if (span === "days30") return { from: istDay(-29), to: today }
-  if (span === "range" && from && to) return { from, to }
-  return null
-}
-
 function rupee(value: string | null) {
   if (value == null) return "—"
   const amount = Number(value)
@@ -107,6 +85,17 @@ function rupee(value: string | null) {
 
 const selectClass =
   "h-9 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm text-gray-900 shadow-xs focus:border-green-600 focus:ring-2 focus:ring-green-500/20 focus:outline-none"
+
+const SOURCE_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "manufactured", label: "Manufactured" },
+  { id: "purchased", label: "Purchased" },
+  { id: "both", label: "Both" },
+] as const
+
+function availableTone(status: string | null | undefined) {
+  return (status ?? "").includes("low") ? "text-[#f47067]" : "text-[var(--ink)]"
+}
 
 const blankForm = {
   product_name: "",
@@ -159,13 +148,10 @@ export function ProductsPage() {
   const recipeReq = useRef(0)
   const [params, setParams] = useSearchParams()
   const listView = params.get("view") === "bought" ? "bought" : "stock"
-  const [span, setSpan] = useState<CatalogSpan>("none")
-  const [fromDay, setFromDay] = useState("")
-  const [toDay, setToDay] = useState("")
-  const [activity, setActivity] = useState<Record<string, ActivityRow>>({})
+  const [source, setSource] = useState<(typeof SOURCE_FILTERS)[number]["id"]>("all")
   const [trades, setTrades] = useState<TradeItem[]>([])
   const [tradeSummary, setTradeSummary] = useState<TradeSummary | null>(null)
-  const range = spanDates(span, fromDay, toDay)
+  const boughtOnly = listView === "bought"
 
   async function load(search = query, asFilter = false) {
     if (asFilter) setSearching(true)
@@ -201,27 +187,6 @@ export function ProductsPage() {
     loadRecipeOptions().catch((caught) => setError(errorMessage(caught)))
   }, [])
   useRefreshWhenShown("/products", () => load(), (caught) => setError(errorMessage(caught)))
-
-  useEffect(() => {
-    if (listView !== "stock" || !range) {
-      setActivity({})
-      return
-    }
-    let stop = false
-    api<ActivityRow[]>(`/api/products/activity?date_from=${range.from}&date_to=${range.to}`)
-      .then((rows) => {
-        if (stop) return
-        const next: Record<string, ActivityRow> = {}
-        for (const row of rows) next[row.product_id] = row
-        setActivity(next)
-      })
-      .catch((caught) => {
-        if (!stop) setError(errorMessage(caught))
-      })
-    return () => {
-      stop = true
-    }
-  }, [listView, range?.from, range?.to])
 
   useEffect(() => {
     if (listView !== "bought") return
@@ -422,6 +387,7 @@ export function ProductsPage() {
   }
 
   const readOnly = mode === "view"
+  const listed = source === "all" ? rows : rows.filter((row) => row.product_type === source)
   const title =
     mode === "create" ? "Add New Product" : mode === "edit" ? `Edit ${form.product_name}` : form.product_name
 
@@ -436,7 +402,7 @@ export function ProductsPage() {
           editor ? (
             <Button
               type="button"
-              className="rounded-xl bg-green-600 font-semibold text-white shadow-sm shadow-green-600/20 hover:bg-green-700 transition-all"
+              className="rounded-md bg-[var(--scheme)] font-semibold text-white hover:bg-[var(--scheme-hover)]"
               onClick={openCreate}
             >
               <PlusCircle className="mr-1.5 size-4" />
@@ -728,38 +694,6 @@ export function ProductsPage() {
         </DialogContent>
       </Dialog>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Show">
-          <select
-            className={selectClass}
-            value={listView}
-            onChange={(event) => setParams(event.target.value === "bought" ? { view: "bought" } : {})}
-          >
-            <option value="stock">Catalog</option>
-            <option value="bought">Bought</option>
-          </select>
-        </Field>
-        {listView === "stock" ? (
-          <Field label="Made and sold">
-            <select className={selectClass} value={span} onChange={(event) => setSpan(event.target.value as CatalogSpan)}>
-              <option value="none">All dates</option>
-              <option value="month">This month</option>
-              <option value="days30">Last 30 days</option>
-              <option value="range">Date range</option>
-            </select>
-          </Field>
-        ) : null}
-      </div>
-      {listView === "stock" && span === "range" ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="From">
-            <Input type="date" value={fromDay} onChange={(event) => setFromDay(event.target.value)} />
-          </Field>
-          <Field label="To">
-            <Input type="date" value={toDay} onChange={(event) => setToDay(event.target.value)} />
-          </Field>
-        </div>
-      ) : null}
       {listView === "bought" && tradeSummary ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard money label="Revenue this month" value={prices ? rupee(tradeSummary.revenue) : "—"} />
@@ -768,6 +702,55 @@ export function ProductsPage() {
           <StatCard label="Incoming" value={tradeSummary.incoming_orders} hint={`${Number(tradeSummary.incoming_qty)} units on open orders`} />
         </div>
       ) : null}
+
+      <div className="flex flex-wrap items-center gap-3">
+        {listView === "stock" ? (
+          <div className="flex h-fit flex-wrap gap-2">
+            {SOURCE_FILTERS.map((item) => {
+              const count = item.id === "all" ? rows.length : rows.filter((row) => row.product_type === item.id).length
+              const on = source === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={cn(
+                    "h-10 rounded-md px-3 text-sm font-medium",
+                    on ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)]",
+                  )}
+                  onClick={() => setSource(item.id)}
+                >
+                  {item.label} ({count})
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+        <label className="ml-auto flex h-10 w-fit cursor-pointer items-center gap-3 text-sm font-medium text-[var(--ink)]">
+          Bought
+          <span className="relative inline-flex shrink-0">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-label="Bought"
+              className="peer sr-only"
+              checked={boughtOnly}
+              onChange={(event) => setParams(event.target.checked ? { view: "bought" } : {})}
+            />
+            <span
+              className={cn(
+                "h-6 w-11 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--scheme)]",
+                boughtOnly ? "bg-[var(--scheme)]" : "bg-[var(--line-strong)]",
+              )}
+            />
+            <span
+              className={cn(
+                "absolute left-0.5 top-0.5 size-5 rounded-full bg-white transition-transform",
+                boughtOnly && "translate-x-5",
+              )}
+            />
+          </span>
+        </label>
+      </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-64 flex-1">
@@ -797,8 +780,8 @@ export function ProductsPage() {
       {error ? <Notice variant="error">{error}</Notice> : null}
 
       {listView === "bought" ? (
-        <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">
-          <div className="border-b border-gray-100 px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-gray-700">Bought products</div>
+        <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+          <div className="border-b border-[var(--line)] px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-[var(--ink-soft)]">Bought products</div>
           <Table>
             <TableHeader>
               <TableRow>
@@ -831,15 +814,15 @@ export function ProductsPage() {
       ) : loading || searching ? (
         <PageLoading label="Loading products" variant="table" cols={6} count={5} />
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">
-          <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50/60 px-5 py-3.5">
+        <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+          <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-5 py-3.5">
             <div className="flex items-center gap-2">
-              <Boxes className="size-4 text-green-600" />
-              <span className="text-xs font-bold uppercase tracking-wider text-gray-700">
-                Inventory Stock
+              <Boxes className="size-4 text-[var(--scheme)]" />
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-soft)]">
+                Product catalog
               </span>
             </div>
-            <span className="text-xs font-semibold text-gray-500">{rows.length} items recorded</span>
+            <span className="text-xs font-semibold text-[var(--ink-soft)]">{listed.length} items recorded</span>
           </div>
           <div className="overflow-x-auto">
             <Table>
@@ -852,27 +835,25 @@ export function ProductsPage() {
                   <TableHead className="font-semibold text-gray-600">HSN</TableHead>
                   <TableHead className="text-right font-semibold text-gray-600">Physical On Hand</TableHead>
                   <TableHead className="text-right font-semibold text-gray-600">Free / Available</TableHead>
-                  {range ? <TableHead className="text-right font-semibold text-gray-600">Made</TableHead> : null}
-                  {range ? <TableHead className="font-semibold text-gray-600">Sold to</TableHead> : null}
                   <TableHead className="text-center font-semibold text-gray-600">Stock Level</TableHead>
                   {prices ? <TableHead className="text-right font-semibold text-gray-600">Unit Price</TableHead> : null}
                   <TableHead className="text-right font-semibold text-gray-600">Recipe</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.length === 0 ? (
+                {listed.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={(prices ? 10 : 9) + (range ? 2 : 0)} className="py-8 text-center text-xs text-gray-400">
+                    <TableCell colSpan={prices ? 10 : 9} className="py-8 text-center text-xs text-gray-400">
                       No products matching search query.
                     </TableCell>
                   </TableRow>
                 ) : (
-                  rows.map((row) => (
+                  listed.map((row) => (
                     <TableRow key={row.id} className="border-b border-gray-100 hover:bg-gray-50/70 transition-colors">
                       <TableCell className="font-semibold text-gray-900">
-                        <button type="button" className="text-left hover:text-[var(--scheme)] hover:underline" onClick={() => void openExisting(row, "detail")}>
+                        <Link className="text-left hover:text-[var(--scheme)] hover:underline" to={`/products/${row.id}`}>
                           {row.product_name}
-                        </button>
+                        </Link>
                       </TableCell>
                       <TableCell className="font-mono text-xs text-gray-500">{row.sku_number}</TableCell>
                       <TableCell className="text-gray-600">
@@ -883,25 +864,15 @@ export function ProductsPage() {
                       </TableCell>
                       <TableCell className="font-mono text-xs text-gray-500">{row.hsn_code || "–"}</TableCell>
                       <TableCell className="text-right font-medium text-gray-700">{withUnit(row.quantity, row.measurement_unit_id)}</TableCell>
-                      <TableCell className="text-right font-bold text-green-600">
+                      <TableCell className={cn("text-right font-medium", availableTone(row.stock_status))}>
                         {withUnit(row.available ?? row.quantity, row.measurement_unit_id)}
                       </TableCell>
-                      {range ? (
-                        <TableCell className="text-right text-gray-700">
-                          {row.product_type === "purchased" ? "—" : activity[row.id]?.made_qty ?? "0"}
-                        </TableCell>
-                      ) : null}
-                      {range ? (
-                        <TableCell className="max-w-48 truncate text-gray-600">
-                          {(activity[row.id]?.customers ?? []).join(", ") || "—"}
-                        </TableCell>
-                      ) : null}
                       <TableCell className="text-center">
                         <StatusBadge status={row.stock_status ?? "normal"} />
                       </TableCell>
                       {prices ? (
-                        <TableCell className="text-right font-semibold text-gray-900">
-                          {row.sale_price_without_gst ? `₹${plain(row.sale_price_without_gst)}` : "–"}
+                        <TableCell className="text-right">
+                          {row.sale_price_without_gst ? <span className="money-figure">₹{plain(row.sale_price_without_gst)}</span> : "–"}
                         </TableCell>
                       ) : null}
                       <TableCell className="text-right">
