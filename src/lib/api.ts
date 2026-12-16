@@ -17,6 +17,7 @@ export type RoleRecord = {
 
 export type AttendanceRow = {
   id: string
+  user_id: string | null
   person: string
   role_name: string
   signed_in_at: string

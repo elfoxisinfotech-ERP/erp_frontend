@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import { Building2, ChevronRight } from "lucide-react"
 
@@ -17,8 +17,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { api, errorMessage } from "@/lib/api"
+import { api, errorMessage, type Page, type UserProfile } from "@/lib/api"
 import { departmentLabel } from "@/lib/labels"
+import { roleLabel } from "@/lib/roles"
 import { cn } from "@/lib/utils"
 import { useRefreshWhenShown } from "@/lib/visible"
 
@@ -110,6 +111,10 @@ export function DepartmentsPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [stagesOpen, setStagesOpen] = useState(false)
   const [staffOpen, setStaffOpen] = useState(false)
+  const [logins, setLogins] = useState<UserProfile[]>([])
+  const [assignments, setAssignments] = useState<{ operation_id: string; user_id: string }[]>([])
+  const [peopleQuery, setPeopleQuery] = useState("")
+  const [peopleShow, setPeopleShow] = useState("all")
 
   function setQuery(partial: Record<string, string>) {
     const next = new URLSearchParams(params)
@@ -145,8 +150,28 @@ export function DepartmentsPage() {
   }, [from, to])
   useRefreshWhenShown("/departments", load, (caught) => setError(errorMessage(caught)))
 
+  useEffect(() => {
+    let alive = true
+    Promise.all([
+      api<Page<UserProfile>>("/api/users?page=1&page_size=100"),
+      api<Page<{ id: string; operation_id: string; user_id: string }>>("/api/operations/user-operations?page=1&page_size=100"),
+    ])
+      .then(([users, ops]) => {
+        if (!alive) return
+        setLogins(users.items)
+        setAssignments(ops.items)
+      })
+      .catch((caught) => {
+        if (alive) setError(errorMessage(caught))
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
   const stageIds = stageSelection(dept, rows)
   const visible = rows.filter((row) => stageIds.includes(row.operation_id))
+  const people = useMemo(() => peopleRows(rows, logins, assignments, peopleShow, peopleQuery), [rows, logins, assignments, peopleShow, peopleQuery])
 
   function openAdd(operationId = "") {
     setEditingId(null)
@@ -310,6 +335,51 @@ export function DepartmentsPage() {
         </FilterMenu>
       </div>
       <DateRangeBar from={from} to={to} onChange={(nextFrom, nextTo) => setQuery({ from: nextFrom, to: nextTo })} />
+      <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-6">
+        <h2 className="text-base font-medium tracking-tight text-[var(--ink)]">People</h2>
+        <div className="mt-4 flex flex-wrap items-end gap-3">
+          <label className="grid min-w-64 flex-1 gap-1.5 text-sm">
+            <span className="text-[12px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Search</span>
+            <input
+              className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)] outline-none focus:ring-2 focus:ring-[var(--scheme)]"
+              value={peopleQuery}
+              onChange={(event) => setPeopleQuery(event.target.value)}
+              placeholder="Name or email"
+            />
+          </label>
+          <label className="grid w-56 gap-1.5 text-sm">
+            <span className="text-[12px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Show</span>
+            <select
+              className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)]"
+              value={peopleShow}
+              onChange={(event) => setPeopleShow(event.target.value)}
+            >
+              <option value="all">All</option>
+              <option value="floor">Floor staff</option>
+              <option value="login">Login users</option>
+              {rows.map((row) => (
+                <option key={row.operation_id} value={row.operation_id}>{departmentLabel(row.name)}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <ul className="mt-4 divide-y divide-[var(--line)]">
+          {people.length === 0 ? <li className="py-3 text-sm text-[var(--ink-soft)]">No one matches</li> : null}
+          {people.map((person) => (
+            <li key={`${person.kind}-${person.id}`}>
+              <Link
+                to={person.kind === "floor" ? `/people/${person.id}?from=${from}&to=${to}` : `/people/login/${person.id}?from=${from}&to=${to}`}
+                className="grid grid-cols-[minmax(0,1.4fr)_7rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 py-3 text-sm text-[var(--ink)] hover:bg-[var(--hover)]"
+              >
+                <span className="font-medium">{person.name}</span>
+                <span className="text-[var(--ink-muted)]">{person.kind === "floor" ? "Floor" : "Login"}</span>
+                <span className="text-[var(--ink-muted)]">{person.place}</span>
+                <span className="text-[var(--ink-muted)]">{person.detail}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
       {error ? <p className="text-sm text-rose-700">{error}</p> : null}
       {loading ? <PageLoading label="Loading departments" variant="cards" count={3} /> : (
       <div className="grid gap-4">
@@ -650,6 +720,60 @@ function FilterMenu({
       </div>
     </div>
   )
+}
+
+type PeopleRow = {
+  kind: "floor" | "login"
+  id: string
+  name: string
+  place: string
+  detail: string
+  email?: string
+  operationId?: string
+  operationIds?: string[]
+}
+
+function peopleRows(
+  rows: Department[],
+  logins: UserProfile[],
+  assignments: { operation_id: string; user_id: string }[],
+  show: string,
+  query: string,
+): PeopleRow[] {
+  const needle = query.trim().toLowerCase()
+  const names = Object.fromEntries(rows.map((row) => [row.operation_id, departmentLabel(row.name)]))
+  const floor: PeopleRow[] = rows.flatMap((department) =>
+    department.workers.map((worker) => ({
+      kind: "floor" as const,
+      id: worker.id,
+      name: worker.name,
+      place: departmentLabel(department.name),
+      detail: totals(department.per_worker.find((row) => row.worker_id === worker.id)?.made),
+      operationId: department.operation_id,
+    })),
+  )
+  const login: PeopleRow[] = logins.map((user) => {
+    const operationIds = assignments.filter((row) => row.user_id === user.id).map((row) => row.operation_id)
+    const assigned = operationIds.map((id) => names[id]).filter(Boolean)
+    return {
+      kind: "login" as const,
+      id: user.id,
+      name: [user.first_name, user.last_name].filter(Boolean).join(" "),
+      email: user.email,
+      place: roleLabel(user.role_name),
+      detail: assigned.length ? assigned.join(", ") : "—",
+      operationIds,
+    }
+  })
+  const picked = [
+    ...(show === "login" ? [] : floor.filter((person) => show === "all" || show === "floor" || person.operationId === show)),
+    ...(show === "floor" ? [] : login.filter((person) => show === "all" || show === "login" || person.operationIds?.includes(show))),
+  ]
+  return picked.filter((person) => {
+    if (!needle) return true
+    if (person.name.toLowerCase().includes(needle)) return true
+    return Boolean(person.email?.toLowerCase().includes(needle))
+  })
 }
 
 function FilterOption({

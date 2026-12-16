@@ -80,6 +80,7 @@ export default function App() {
         <Route path="departments" element={<DepartmentsPage />} />
         <Route path="departments/:operationId/now" element={<DepartmentNowPage />} />
         <Route path="people" element={<WorkerTimelinePage />} />
+        <Route path="people/login/:userId" element={<WorkerTimelinePage />} />
         <Route path="people/:workerId" element={<WorkerTimelinePage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="products" element={<ProductsPage />} />
