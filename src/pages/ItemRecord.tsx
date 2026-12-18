@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -141,7 +142,7 @@ function Heading({ children }: { children: string }) {
   return <h2 className="text-[13px] font-medium uppercase tracking-[0.4px] text-[var(--ink-soft)]">{children}</h2>
 }
 
-function Quiet({ children }: { children: string }) {
+function Quiet({ children }: { children: ReactNode }) {
   return <p className="text-sm text-[var(--ink-muted)]">{children}</p>
 }
 
