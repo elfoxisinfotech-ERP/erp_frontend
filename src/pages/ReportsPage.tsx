@@ -8,12 +8,16 @@ import {
   Download,
   History,
   Layers,
+  RefreshCw,
 } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { MadeChart } from "@/components/reports/MadeChart"
+import { periodBounds, sumMade, type MadePoint } from "@/components/reports/madeSeries"
+import { shortUnit } from "@/components/floor/format"
+import type { FloorSeries } from "@/components/floor/series"
 import {
   AccordionReveal,
-  BentoBlock,
   BentoSkeletonGrid,
   BlockLabel,
   BlurIconSwap,
@@ -181,16 +185,6 @@ function pinRank(pins: string[], key: string) {
   return index === -1 ? pins.length + 1 : index
 }
 
-function WasteMark({ good, scrap }: { good: number; scrap: number }) {
-  const total = good + scrap
-  const share = total > 0 ? Math.min(100, (scrap / total) * 100) : 0
-  return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden>
-      <div className="h-full transition-[width] duration-300 ease-out" style={{ width: `${share}%`, background: "var(--money-down)" }} />
-    </div>
-  )
-}
-
 function RangeMenu({
   period,
   open,
@@ -323,6 +317,10 @@ export function ReportsPage() {
   const { user } = useAuth()
   const shown = useLocation().pathname === "/reports"
   const [period, setPeriod] = useState<Period>("today")
+  const [reloadKey, setReloadKey] = useState(0)
+  const [madePoints, setMadePoints] = useState<MadePoint[]>([])
+  const [madeUnit, setMadeUnit] = useState("")
+  const [activeMade, setActiveMade] = useState(0)
   const [planner, setPlanner] = useState<Planner | null>(() => peek<Planner>("/api/reports/planner?period=today") ?? null)
   const [stock, setStock] = useState<Stock[]>(
     () => peek<{ stock: Stock[] }>("/api/reports/inventory")?.stock ?? [],
@@ -395,6 +393,11 @@ export function ReportsPage() {
   const reasonMenuRef = useRef<HTMLDivElement>(null)
   const deltaMenuRef = useRef<HTMLDivElement>(null)
 
+  function refreshReports() {
+    setRefreshing(true)
+    setReloadKey((key) => key + 1)
+  }
+
   function pickPeriod(next: Period) {
     setPeriod(next)
     const cached = peek<Planner>(`/api/reports/planner?period=${next}`)
@@ -462,7 +465,29 @@ export function ReportsPage() {
     return () => {
       stop = true
     }
-  }, [period])
+  }, [period, reloadKey])
+
+  useEffect(() => {
+    let stop = false
+    const bounds = periodBounds(period, istDay())
+    api<FloorSeries>(`/api/floor/series?date_from=${bounds.from}&date_to=${bounds.to}`)
+      .then((series) => {
+        if (stop) return
+        const made = sumMade(series.departments)
+        setMadePoints(made.points)
+        setMadeUnit(shortUnit(made.unit) || made.unit)
+        setActiveMade(Math.max(0, made.points.length - 1))
+      })
+      .catch(() => {
+        if (stop) return
+        setMadePoints([])
+        setMadeUnit("")
+        setActiveMade(0)
+      })
+    return () => {
+      stop = true
+    }
+  }, [period, reloadKey])
 
   useEffect(() => {
     if (!shown) return
@@ -662,14 +687,6 @@ export function ReportsPage() {
   const jobs = planner?.jobs ?? []
   const departments = planner?.departments ?? []
   const visibleWage = seesWages ? wageOwed : null
-  const scrapTotal = departments.reduce((sum, row) => sum + Number(row.scrap || 0), 0)
-  const goodTotal = departments.reduce((sum, row) => sum + Number(row.good_after || 0), 0)
-  const overAllowance = departments.filter((row) => Number(row.scrap || 0) > Number(row.allowance || 0)).length
-  const underOrOn = Math.max(0, departments.length - overAllowance)
-  const gstValue = Number(planner?.gst_sales ?? 0)
-  const nonGstValue = Number(planner?.non_gst_sales ?? 0)
-  const billedShare = gstValue + nonGstValue
-  const gstWidth = billedShare > 0 ? (gstValue / billedShare) * 100 : 0
   const rawCount = planner?.raw_count ?? stock.filter((row) => row.kind !== "product").length
   const productCount = planner?.product_count ?? stock.filter((row) => row.kind === "product").length
   const lateJobs = planner?.late_jobs ?? []
@@ -691,9 +708,15 @@ export function ReportsPage() {
         badge="Analytics"
         action={(
           <div className="flex flex-wrap items-center gap-3">
-            {refreshing ? (
-              <span className="text-[11px] font-medium text-[var(--ink-soft)] animate-fade-in">Updating…</span>
-            ) : null}
+            <button
+              type="button"
+              title="Refresh"
+              aria-label="Refresh reports"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--hover)]"
+              onClick={refreshReports}
+            >
+              <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
+            </button>
             <div ref={rangeAnchor} className="flex h-10 items-center">
               {dockRange && shown ? null : (
                 <RangeMenu period={period} open={rangeOpen} onOpen={setRangeOpen} onPick={pickPeriod} />
@@ -770,201 +793,70 @@ export function ReportsPage() {
         <BentoSkeletonGrid blocks={REPORTS_SKELETON} label="Loading reports" />
       ) : (
         <>
-          {/* Uniform 3-size executive bento summary */}
-          <div className={cn("bento-grid transition-opacity duration-200", refreshing && "opacity-75")}>
-            {/* Row 1 Col 1: Total Sales Billing (1x1 horizontal) */}
-            <BentoBlock size="1x1" interactive={false} reveal>
-              <BlockLabel>Total sales billing</BlockLabel>
-              <div className="mt-2.5 grid grid-cols-2">
-                <div className="min-w-0 pr-3">
-                  <p className="text-[11px] text-[var(--ink-soft)]">GST</p>
-                  <p className="mt-1"><span className="money-figure text-sm">{money ? rupees(planner?.gst_sales ?? 0) : "—"}</span></p>
+          <div className={cn("grid items-start gap-4 lg:grid-cols-12", refreshing && "opacity-75")}>
+            <article aria-label="Production" className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 lg:col-span-8">
+              <h2 className="text-base font-medium tracking-tight text-[var(--ink)]">Production</h2>
+              {departments.length === 0 ? (
+                <p className="mt-4 text-sm text-[var(--ink-muted)]">No departments</p>
+              ) : (
+                <div className="mt-4 grid grid-cols-2 gap-3 border-b border-[var(--line)] pb-4 sm:grid-cols-3 xl:grid-cols-6">
+                  {departments.map((row) => {
+                    const over = Number(row.scrap || 0) > Number(row.allowance || 0)
+                    return (
+                      <div key={row.name} className="min-w-0">
+                        <div className="mb-1 flex items-center gap-1.5">
+                          <span className="size-1.5 shrink-0 rounded-full bg-[var(--ink-soft)]" />
+                          <span className="truncate text-[11px] font-medium text-[var(--ink-soft)]">{departmentLabel(row.name)}</span>
+                        </div>
+                        <p className="text-lg font-medium tabular-nums text-[var(--ink)]">{compact(row.good_after)}</p>
+                        <p className={cn("text-[11px] tabular-nums", over ? "money-down" : "text-[var(--ink-soft)]")}>{compact(row.percent)}%</p>
+                      </div>
+                    )
+                  })}
                 </div>
-                <div className="min-w-0 border-l border-[var(--line)] pl-3">
-                  <p className="text-[11px] text-[var(--ink-soft)]">Non-GST</p>
-                  <p className="mt-1"><span className="money-figure text-sm">{money ? rupees(planner?.non_gst_sales ?? 0) : "—"}</span></p>
+              )}
+              <MadeChart points={madePoints} unit={madeUnit} activeIndex={activeMade} onActive={setActiveMade} />
+            </article>
+            <article aria-label="Sales and holds" className="flex flex-col rounded-xl border border-[var(--line)] bg-[var(--surface)] p-5 lg:col-span-4">
+              <h2 className="text-base font-medium tracking-tight text-[var(--ink)]">This range</h2>
+              <div className="mt-4 space-y-2">
+                <div className="flex items-center justify-between gap-3 rounded-md border border-[var(--line)] px-3 py-2">
+                  <span className="text-xs text-[var(--ink)]">GST sales</span>
+                  {money ? <span className="money-figure text-sm">{rupees(planner?.gst_sales ?? 0)}</span> : <span className="text-sm text-[var(--ink-muted)]">—</span>}
+                </div>
+                <div className="flex items-center justify-between gap-3 rounded-md border border-[var(--line)] px-3 py-2">
+                  <span className="text-xs text-[var(--ink)]">Non-GST sales</span>
+                  {money ? <span className="money-figure text-sm">{rupees(planner?.non_gst_sales ?? 0)}</span> : <span className="text-sm text-[var(--ink-muted)]">—</span>}
+                </div>
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-3 rounded-md border border-[var(--line)] px-3 py-2 text-left hover:bg-[var(--hover)]"
+                  aria-expanded={pastOpen}
+                  onClick={() => setPastOpen((open) => !open)}
+                >
+                  <span className="inline-flex items-center gap-1 text-xs text-[var(--ink)]">
+                    Late jobs
+                    <ChevronDown className={cn("size-3.5 text-[var(--ink-soft)] transition-transform duration-150", pastOpen && "rotate-180")} />
+                  </span>
+                  <span className={cn("text-lg font-medium tabular-nums", lateJobs.length > 0 ? "money-down" : "text-[var(--ink)]")}>{lateJobs.length}</span>
+                </button>
+                <div className="rounded-md border border-[var(--line)] px-3 py-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs text-[var(--ink)]">Unpaid bills</span>
+                    <span className="text-lg font-medium tabular-nums text-[var(--ink)]">{planner?.unpaid_count ?? 0}</span>
+                  </div>
+                  {seesWages ? (
+                    <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
+                      Wages {visibleWage != null ? <span className="money-figure text-xs">{rupees(visibleWage)}</span> : "—"}
+                    </p>
+                  ) : null}
                 </div>
               </div>
-              <div className="mt-auto h-2 overflow-hidden rounded-full bg-[var(--surface-2)]" aria-hidden>
-                <div className="flex h-full">
-                  <div style={{ width: `${gstWidth}%` }} className="h-full bg-[var(--scheme)] transition-[width] duration-300" />
-                  <div style={{ width: `${100 - gstWidth}%` }} className="h-full bg-[var(--ink-soft)]/50 transition-[width] duration-300" />
-                </div>
-              </div>
-            </BentoBlock>
-
-            {/* Row 1 Col 2: Past Due & Payables (1x1 interactive toggle block) */}
-            <button
-              type="button"
-              className="bento-block bento-block-link bento-1x1 flex min-h-0 flex-col justify-between overflow-hidden p-5 text-left"
-              aria-expanded={pastOpen}
-              onClick={() => setPastOpen((open) => !open)}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <BlockLabel>Past due & holds</BlockLabel>
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--scheme)]">
-                  {pastOpen ? "Hide" : "Inspect"}
-                  <BlurIconSwap swapKey={pastOpen ? "open" : "closed"}>
-                    <ChevronDown className={cn("size-3.5 transition-transform duration-150", pastOpen && "rotate-180")} />
-                  </BlurIconSwap>
-                </span>
-              </div>
-              <div className="mt-2 grid grid-cols-2 gap-3">
-                <div>
-                  <p className="text-[11px] text-[var(--ink-soft)]">Late jobs</p>
-                  <p className={cn("text-xl font-medium tabular-nums", lateJobs.length > 0 ? "text-[var(--money-down)]" : "text-[var(--ink)]")}>
-                    {lateJobs.length}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] text-[var(--ink-soft)]">Unpaid bills</p>
-                  <p className="text-xl font-medium tabular-nums text-[var(--ink)]">{planner?.unpaid_count ?? 0}</p>
-                </div>
-              </div>
-              <p className="mt-auto truncate text-[11px] text-[var(--ink-muted)]">
-                {money && planner?.unpaid_total != null ? `${rupees(planner.unpaid_total)} unpaid` : "Tap to inspect late jobs"}
-                {seesWages && visibleWage != null ? ` · wages ${rupees(visibleWage)}` : ""}
+              <p className="mt-4 border-t border-[var(--line)] pt-3 text-[11px] text-[var(--ink-soft)]">
+                Raw {rawCount} · Products {productCount}
               </p>
-            </button>
+            </article>
 
-            {/* Row 1–2 Col 3: Active Plant Jobs (2x1 vertical) */}
-            <BentoBlock size="2x1" interactive={false} reveal>
-              <div className="flex items-center justify-between gap-2">
-                <BlockLabel>Active plant jobs</BlockLabel>
-                <span className="text-[11px] text-[var(--ink-soft)]">{jobs.length} shown</span>
-              </div>
-              <div className="mt-2 min-h-0 flex-1 overflow-y-auto custom-scroll">
-                <table className="w-full table-fixed text-[11px]">
-                  <colgroup>
-                    <col />
-                    <col className="w-20" />
-                    <col className="w-16" />
-                  </colgroup>
-                  <thead className="sticky top-0 bg-[var(--surface)]">
-                    <tr className="text-[10px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
-                      <th className="pb-1.5 text-left font-medium">Job</th>
-                      <th className="pb-1.5 text-center font-medium">Dept</th>
-                      <th className="pb-1.5 text-right font-medium">Due</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--line)]">
-                    {jobs.length === 0 ? (
-                      <tr><td colSpan={3} className="py-4 text-[var(--ink-muted)]">No jobs in this range</td></tr>
-                    ) : jobs.map((job) => (
-                      <tr key={job.id}>
-                        <td className="py-1.5 pr-2">
-                          <Link
-                            to={`/production?job=${job.id}`}
-                            className="block truncate font-medium text-[var(--ink)] hover:text-[var(--scheme)]"
-                            title={job.product_name || "Job"}
-                          >
-                            {job.product_name || "Job"}
-                          </Link>
-                          <span className="block truncate text-[10px] capitalize text-[var(--ink-soft)]">
-                            {job.status.replaceAll("_", " ")}
-                          </span>
-                        </td>
-                        <td className="truncate px-1 py-1.5 text-center text-[var(--ink-muted)]">
-                          {departmentLabel(job.department) || "—"}
-                        </td>
-                        <td className="py-1.5 text-right text-[var(--ink-muted)]">{when(job.due_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </BentoBlock>
-
-            {/* Row 2 Col 1–2: Sales Orders (1x2 horizontal) */}
-            <BentoBlock size="1x2" interactive={false} reveal>
-              <div className="flex items-center justify-between gap-2">
-                <BlockLabel>Sales orders</BlockLabel>
-                <span className="text-[11px] text-[var(--ink-soft)]">{orders.length} in range</span>
-              </div>
-              <div className="mt-2 min-h-0 flex-1 overflow-y-auto custom-scroll">
-                <table className="w-full table-fixed text-[11px]">
-                  <thead className="sticky top-0 bg-[var(--surface)]">
-                    <tr className="text-[10px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
-                      <th className="pb-1 text-left font-medium">Order</th>
-                      <th className="pb-1 text-left font-medium">Who</th>
-                      <th className="pb-1 text-left font-medium">Where</th>
-                      <th className="pb-1 text-right font-medium">When</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--line)]">
-                    {orders.length === 0 ? (
-                      <tr><td colSpan={4} className="py-3 text-[var(--ink-muted)]">No orders in this range</td></tr>
-                    ) : orders.map((row) => (
-                      <tr key={row.id}>
-                        <td className="truncate py-1.5 pr-2 text-[var(--ink)]">
-                          <Link to="/sales" className="hover:text-[var(--scheme)]">{row.label}</Link>
-                        </td>
-                        <td className="truncate py-1.5 pr-2 text-[var(--ink-muted)]">{row.customer_name}</td>
-                        <td className="truncate py-1.5 pr-2 text-[var(--ink-muted)]">{row.place}</td>
-                        <td className="py-1.5 text-right text-[var(--ink-muted)]">{when(row.created_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </BentoBlock>
-
-            {/* Row 3 Col 1: Scrap Total (1x1 horizontal) */}
-            <BentoBlock size="1x1" interactive={false} reveal>
-              <BlockLabel>Scrap overview</BlockLabel>
-              <div className="mt-2 flex items-baseline justify-between gap-2">
-                <p className="text-2xl font-medium tabular-nums text-[var(--ink)]">{compact(scrapTotal)}</p>
-                <p className="text-xs text-[var(--ink-muted)]">After scrap {compact(goodTotal)}</p>
-              </div>
-              <div className="mt-auto space-y-1.5">
-                <WasteMark good={goodTotal} scrap={scrapTotal} />
-                <p className="text-[11px] text-[var(--ink-soft)]">
-                  {goodTotal + scrapTotal > 0 ? `${Math.round((scrapTotal / (goodTotal + scrapTotal)) * 100)}% wasted overall` : "No floor lines in this range"}
-                </p>
-              </div>
-            </BentoBlock>
-
-            {/* Row 3 Col 2: Department Scrap Allowance Status (1x1 horizontal) */}
-            <BentoBlock size="1x1" interactive={false} reveal>
-              <BlockLabel>Scrap vs standard</BlockLabel>
-              <div className="mt-2.5 grid grid-cols-2">
-                <div>
-                  <p className="text-[11px] text-[var(--ink-soft)]">Over allowance</p>
-                  <p className={cn("text-2xl font-medium tabular-nums", overAllowance > 0 ? "money-down" : "text-[var(--ink)]")}>
-                    {overAllowance}
-                  </p>
-                </div>
-                <div className="border-l border-[var(--line)] pl-4">
-                  <p className="text-[11px] text-[var(--ink-soft)]">Within / under</p>
-                  <p className="money-up text-2xl font-medium tabular-nums">{underOrOn}</p>
-                </div>
-              </div>
-              <p className="mt-auto text-[11px] text-[var(--ink-soft)]">
-                {departments.length} floor departments tracked
-              </p>
-            </BentoBlock>
-
-            {/* Row 3 Col 3: Inventory Totals (1x1 horizontal — fixes invisible text-white counters) */}
-            <BentoBlock size="1x1" interactive={false} reveal>
-              <BlockLabel>Inventory totals</BlockLabel>
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                <div>
-                  <p className="text-[11px] text-[var(--ink-soft)]">Raw stock</p>
-                  <p className="mt-1 text-xl font-medium tabular-nums text-[var(--ink)]">{rawCount}</p>
-                </div>
-                <div className="border-l border-[var(--line)] pl-3">
-                  <p className="text-[11px] text-[var(--ink-soft)]">Products</p>
-                  <p className="mt-1 text-xl font-medium tabular-nums text-[var(--ink)]">{productCount}</p>
-                </div>
-                <div className="border-l border-[var(--line)] pl-3">
-                  <p className="text-[11px] text-[var(--ink-soft)]">Recorded</p>
-                  <p className="mt-1 text-xl font-medium tabular-nums text-[var(--ink)]">{rawCount + productCount}</p>
-                </div>
-              </div>
-              <p className="mt-auto text-[11px] text-[var(--ink-soft)]">
-                Live balance SKUs & materials
-              </p>
-            </BentoBlock>
           </div>
 
           {/* Smooth height-auto disclosure for Past Due breakdown */}
@@ -999,6 +891,77 @@ export function ReportsPage() {
               </ul>
             </section>
           </AccordionReveal>
+
+          <article aria-label="Active plant jobs" className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--surface-2)] px-5 py-3.5">
+              <h2 className="text-sm font-medium text-[var(--ink)]">Active plant jobs</h2>
+              <span className="text-[11px] text-[var(--ink-soft)]">{jobs.length} shown</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-xs">
+                <thead className="border-b border-[var(--line)] text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-medium">Job</th>
+                    <th className="px-4 py-3 text-left font-medium">Department</th>
+                    <th className="px-4 py-3 text-left font-medium">Status</th>
+                    <th className="px-4 py-3 text-right font-medium">Due</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--line)]">
+                  {jobs.length === 0 ? (
+                    <tr><td colSpan={4} className="px-4 py-6 text-center text-[var(--ink-muted)]">No jobs in this range</td></tr>
+                  ) : jobs.map((job) => (
+                    <tr key={job.id} className="hover:bg-[var(--hover)]">
+                      <td className="px-4 py-3">
+                        <Link
+                          to={`/production?job=${job.id}`}
+                          className="font-medium text-[var(--ink)] hover:text-[var(--scheme)]"
+                        >
+                          {job.product_name || "Job"}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-3 text-[var(--ink-muted)]">{departmentLabel(job.department) || "—"}</td>
+                      <td className="px-4 py-3 capitalize text-[var(--ink-muted)]">{job.status.replaceAll("_", " ")}</td>
+                      <td className="px-4 py-3 text-right text-[var(--ink-muted)]">{when(job.due_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article aria-label="Sales orders" className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--line)] bg-[var(--surface-2)] px-5 py-3.5">
+              <h2 className="text-sm font-medium text-[var(--ink)]">Sales orders</h2>
+              <span className="text-[11px] text-[var(--ink-soft)]">{orders.length} in range</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-xs">
+                <thead className="border-b border-[var(--line)] text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-medium">Order</th>
+                    <th className="px-4 py-3 text-left font-medium">Who</th>
+                    <th className="px-4 py-3 text-left font-medium">Where</th>
+                    <th className="px-4 py-3 text-right font-medium">When</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--line)]">
+                  {orders.length === 0 ? (
+                    <tr><td colSpan={4} className="px-4 py-6 text-center text-[var(--ink-muted)]">No orders in this range</td></tr>
+                  ) : orders.map((row) => (
+                    <tr key={row.id} className="hover:bg-[var(--hover)]">
+                      <td className="px-4 py-3">
+                        <Link to="/sales" className="font-medium text-[var(--ink)] hover:text-[var(--scheme)]">{row.label}</Link>
+                      </td>
+                      <td className="px-4 py-3 text-[var(--ink-muted)]">{row.customer_name}</td>
+                      <td className="px-4 py-3 text-[var(--ink-muted)]">{row.place}</td>
+                      <td className="px-4 py-3 text-right text-[var(--ink-muted)]">{when(row.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </article>
 
           {/* Progressive disclosure view switch per AGENTS.md */}
           <div className="flex flex-wrap items-end justify-between gap-3">

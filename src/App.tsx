@@ -20,6 +20,7 @@ import { LoginPage } from "@/pages/LoginPage"
 import { MaterialRecordPage } from "@/pages/MaterialRecordPage"
 import { MaterialsPage } from "@/pages/MaterialsPage"
 import { ProductRecordPage } from "@/pages/ProductRecordPage"
+import { PaymentsPage } from "@/pages/PaymentsPage"
 import { ProductionPage } from "@/pages/ProductionPage"
 import { ProductsPage } from "@/pages/ProductsPage"
 import { ProfilePage } from "@/pages/ProfilePage"
@@ -80,8 +81,10 @@ export default function App() {
         <Route path="departments" element={<DepartmentsPage />} />
         <Route path="departments/:operationId/now" element={<DepartmentNowPage />} />
         <Route path="people" element={<WorkerTimelinePage />} />
+        <Route path="people/login/:userId" element={<WorkerTimelinePage />} />
         <Route path="people/:workerId" element={<WorkerTimelinePage />} />
         <Route path="reports" element={<ReportsPage />} />
+        <Route path="payments" element={<PaymentsPage />} />
         <Route path="products" element={<ProductsPage />} />
         <Route path="products/:productId" element={<ProductRecordPage />} />
         <Route path="materials" element={<MaterialsPage />} />

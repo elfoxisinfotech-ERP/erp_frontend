@@ -28,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { canSeePrices, roleCan } from "@/lib/access"
 import { api, downloadFile, errorMessage, peek, plain, rupees, type Page } from "@/lib/api"
+import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { useRefreshWhenShown } from "@/lib/visible"
 
@@ -80,6 +81,8 @@ type Order = {
   invoice_has_pdf: boolean
   invoice_total?: string | null
   invoice_amount_paid?: string | null
+  last_whatsapp_status?: string | null
+  last_whatsapp_sent_at?: string | null
   updated_at?: string | null
   job_due_at?: string | null
   blocked_material?: boolean
@@ -131,7 +134,32 @@ type Draft = {
   invoice_number: string | null
 }
 type Rate = { mrp: string; gst: string }
-type SavedInvoice = { id: string; has_pdf: boolean }
+type SavedInvoice = { id: string; has_pdf: boolean; number?: string }
+type BillMeta = {
+  document_kind: string
+  eway_bill_no: string
+  transporter_name: string
+  packing_charge: string
+  reverse_charge: boolean
+  show_balance: boolean
+  payment_terms: string
+  reference_text: string
+  buyer_order_no: string
+  irn: string
+}
+type Packing = { box_count: string; qty_per_box: string; bundle_note: string }
+const emptyBillMeta: BillMeta = {
+  document_kind: "BILL_OF_SUPPLY",
+  eway_bill_no: "",
+  transporter_name: "",
+  packing_charge: "",
+  reverse_charge: false,
+  show_balance: false,
+  payment_terms: "",
+  reference_text: "",
+  buyer_order_no: "",
+  irn: "",
+}
 
 const STATUSES = [
   { id: "initiated", label: "Initiated", desc: "Order logged and stock reserved" },
@@ -232,11 +260,22 @@ export function SalesPage() {
   })
   const [kept, setKept] = useState<string[]>([])
   const [savingId, setSavingId] = useState<string | null>(null)
+  const [whatsappFor, setWhatsappFor] = useState<string | null>(null)
+  const [whatsappPreview, setWhatsappPreview] = useState<{
+    route_label: string
+    masked_number: string
+    document_number: string
+    document_label: string
+  } | null>(null)
+  const [whatsappBusy, setWhatsappBusy] = useState(false)
   const saving = useRef(new Set<string>())
   const [showCreate, setShowCreate] = useState(false)
   const [billFor, setBillFor] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [rates, setRates] = useState<Record<string, Rate>>({})
+  const [billMeta, setBillMeta] = useState<BillMeta>(emptyBillMeta)
+  const [packing, setPacking] = useState<Record<string, Packing>>({})
+  const [billReady, setBillReady] = useState<SavedInvoice | null>(null)
   const [form, setForm] = useState({
     customer_id: "",
     packaging_user_id: "",
@@ -448,6 +487,9 @@ export function SalesPage() {
       }
       setRates(seeded)
       setDraft(next)
+      setBillMeta({ ...emptyBillMeta, document_kind: order.gst_billing === false ? "BILL_OF_SUPPLY" : "TAX_INVOICE" })
+      setPacking({})
+      setBillReady(null)
       setBillFor(order.id)
     } catch (caught) {
       setError(errorMessage(caught))
@@ -463,10 +505,24 @@ export function SalesPage() {
       const saved = await api<SavedInvoice>(`/api/sales/orders/${orderId}/invoice`, {
         method: "POST",
         body: JSON.stringify({
+          document_kind: billMeta.document_kind,
+          eway_bill_no: billMeta.eway_bill_no,
+          transporter_name: billMeta.transporter_name,
+          packing_charge: billMeta.packing_charge || "0",
+          reverse_charge: billMeta.reverse_charge,
+          show_balance: billMeta.show_balance,
+          payment_terms: billMeta.payment_terms,
+          reference_text: billMeta.reference_text,
+          buyer_order_no: billMeta.buyer_order_no,
+          irn: billMeta.irn,
+          copies: 2,
           lines: draft.lines.map((line) => ({
             line_id: line.line_id,
             mrp: rates[line.line_id]?.mrp,
-            gst_percent: rates[line.line_id]?.gst,
+            gst_percent: orders.find((row) => row.id === orderId)?.gst_billing === false ? "0" : rates[line.line_id]?.gst,
+            box_count: packing[line.line_id]?.box_count ? Number(packing[line.line_id].box_count) : null,
+            qty_per_box: packing[line.line_id]?.qty_per_box || null,
+            bundle_note: packing[line.line_id]?.bundle_note || null,
           })),
         }),
       })
@@ -475,8 +531,7 @@ export function SalesPage() {
           order.id === orderId ? { ...order, invoice_id: saved.id, invoice_has_pdf: saved.has_pdf } : order,
         ),
       )
-      setBillFor(null)
-      setDraft(null)
+      setBillReady(saved)
     } catch (caught) {
       setError(errorMessage(caught))
     }
@@ -504,7 +559,7 @@ export function SalesPage() {
       )
     : null
   const previewTotal = preview
-    ? money(preview.taxable + preview.cgst + preview.sgst + preview.igst + Number(draft?.delivery_charge || 0))
+    ? money(preview.taxable + preview.cgst + preview.sgst + preview.igst + Number(draft?.delivery_charge || 0) + Number(billMeta.packing_charge || 0))
     : 0
 
   async function advance(order: Order, next: string) {
@@ -540,6 +595,73 @@ export function SalesPage() {
       saving.current.delete(order.id)
       setSavingId((current) => (current === order.id ? null : current))
     }
+  }
+
+  async function saveReceipt(order: Order, attachmentId: string) {
+    setError("")
+    try {
+      const saved = await api<Order>(`/api/sales/orders/${order.id}/receipt`, {
+        method: "POST",
+        body: JSON.stringify({ attachment_id: attachmentId }),
+      })
+      remember(saved.id)
+      setOrders((rows) => rows.map((row) => (row.id === saved.id ? saved : row)))
+    } catch (caught) {
+      setError(errorMessage(caught))
+    }
+  }
+
+  async function openWhatsApp(order: Order) {
+    if (!order.invoice_id || whatsappBusy) return
+    setWhatsappBusy(true)
+    try {
+      const preview = await api<{
+        route_label: string
+        masked_number: string
+        document_number: string
+        document_label: string
+      }>(`/api/invoices/${order.invoice_id}/whatsapp`)
+      setWhatsappFor(order.id)
+      setWhatsappPreview(preview)
+    } catch (caught) {
+      toast.error(errorMessage(caught))
+    } finally {
+      setWhatsappBusy(false)
+    }
+  }
+
+  async function confirmWhatsApp() {
+    const order = orders.find((row) => row.id === whatsappFor)
+    if (!order?.invoice_id || !whatsappPreview || whatsappBusy) return
+    setWhatsappBusy(true)
+    try {
+      const saved = await api<{ status: string; sent_at: string | null }>(`/api/invoices/${order.invoice_id}/whatsapp`, {
+        method: "POST",
+        body: JSON.stringify({ confirm: true, resend: false }),
+      })
+      setOrders((rows) =>
+        rows.map((row) =>
+          row.id === order.id
+            ? { ...row, last_whatsapp_status: saved.status, last_whatsapp_sent_at: saved.sent_at }
+            : row,
+        ),
+      )
+      toast.success(`${whatsappPreview.document_label} ${whatsappPreview.document_number} sent on WhatsApp`)
+      setWhatsappFor(null)
+      setWhatsappPreview(null)
+    } catch (caught) {
+      toast.error(errorMessage(caught))
+    } finally {
+      setWhatsappBusy(false)
+    }
+  }
+
+  function whatsappStatusLabel(status: string) {
+    if (status === "DELIVERED") return "Delivered"
+    if (status === "READ") return "Read"
+    if (status === "FAILED") return "Failed"
+    if (status === "SENDING") return "Sending"
+    return "Sent"
   }
 
   const filteredOrders = useMemo(() => {
@@ -1019,6 +1141,27 @@ export function SalesPage() {
                         {billFileName(order.customer_name).replace(/\.pdf$/, "")}
                       </Button>
                     ) : null}
+                    {order.invoice_has_pdf && order.invoice_id ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 rounded-md bg-[var(--scheme)] px-2.5 text-xs font-semibold text-white hover:bg-[var(--scheme-hover)]"
+                        disabled={whatsappBusy}
+                        onClick={() => void openWhatsApp(order)}
+                      >
+                        Send on WhatsApp
+                      </Button>
+                    ) : null}
+                    {order.last_whatsapp_status ? (
+                      <span
+                        className={cn(
+                          "text-[11px] font-medium",
+                          order.last_whatsapp_status === "FAILED" ? "text-rose-700" : "text-[var(--ink-soft)]",
+                        )}
+                      >
+                        {whatsappStatusLabel(order.last_whatsapp_status)}
+                      </span>
+                    ) : null}
                     {next ? (
                       <Button
                         type="button"
@@ -1047,9 +1190,33 @@ export function SalesPage() {
                   </div>
                 </div>
                 <OrderFlow status={current} />
-                <div className="space-y-4 p-5">
-                  <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-                    <table className="w-full text-left text-xs">
+                <div className="flex items-start gap-3 p-4">
+                  {order.receipt_attachment_id || (current !== "delivered" && current !== "cancelled") ? (
+                    <div className="flex w-28 shrink-0 flex-col gap-1.5">
+                      {order.receipt_attachment_id ? (
+                        <a
+                          href={`/api/attachments/${order.receipt_attachment_id}/file`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="grid size-28 place-items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-center text-[11px] font-medium text-[var(--ink)]"
+                        >
+                          <FileText className="size-4" />
+                          Receipt
+                        </a>
+                      ) : (
+                        <SlipUpload
+                          shape="square"
+                          label="Receipt"
+                          required
+                          files={[]}
+                          onUploaded={(file) => saveReceipt(order, file.attachment_id)}
+                        />
+                      )}
+                    </div>
+                  ) : null}
+                  <div className="min-w-0 flex-1 space-y-3">
+                  <div className="overflow-x-auto">
+                    <table className="w-max max-w-full text-left text-xs">
                       <thead className="border-b border-gray-100 bg-gray-50/50 text-[10px] font-semibold tracking-wider text-gray-500 uppercase">
                         <tr>
                           <th className="px-4 py-2.5">Item Ordered</th>
@@ -1099,41 +1266,15 @@ export function SalesPage() {
                       </tbody>
                     </table>
                   </div>
-                  <div className="flex flex-wrap items-start gap-3 text-xs">
+                  <div className="text-xs text-[var(--ink-soft)]">
                     {order.vehicle_plate ? (
-                      <div className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1 font-semibold text-gray-800">
-                        <Truck className="size-3.5" />
-                        <span>Vehicle: <strong>{order.vehicle_plate}</strong></span>
-                      </div>
+                      <span className="font-mono text-xs uppercase text-[var(--ink)]">Vehicle {order.vehicle_plate}</span>
                     ) : order.driver_name ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1 font-semibold text-gray-800">
-                        <Truck className="size-3.5" />
-                        {order.transport_mode === "handcart" ? "Hand cart" : "Driver"}: {order.driver_name}
-                      </span>
+                      <span>{order.transport_mode === "handcart" ? "Hand cart" : "Driver"} {order.driver_name}</span>
                     ) : (
-                      <span className="text-xs text-gray-400">Vehicle not assigned</span>
+                      <span>Vehicle not assigned</span>
                     )}
-                    {current !== "delivered" && current !== "cancelled" && !order.receipt_attachment_id ? (
-                      <div className="grid min-w-56 flex-1 gap-2 rounded-xl border border-[var(--scheme)] bg-[var(--scheme-soft)] p-3 shadow-[0_0_0_3px_var(--scheme-soft)]">
-                        <SlipUpload
-                          label="Receipt"
-                          required
-                          files={[]}
-                          onUploaded={(file) => {
-                            void api<Order>(`/api/sales/orders/${order.id}/receipt`, {
-                              method: "POST",
-                              body: JSON.stringify({ attachment_id: file.attachment_id }),
-                            })
-                              .then((saved) => setOrders((currentRows) => currentRows.map((row) => (row.id === saved.id ? saved : row))))
-                              .catch((caught) => setError(errorMessage(caught)))
-                          }}
-                        />
-                      </div>
-                    ) : order.receipt_attachment_id ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1 font-semibold text-gray-800">
-                        Receipt on file
-                      </span>
-                    ) : null}
+                  </div>
                   </div>
                 </div>
               </article>
@@ -1142,17 +1283,38 @@ export function SalesPage() {
         </div>
       )}
 
-      <Dialog open={billFor !== null} onOpenChange={(open) => { if (!open) { setBillFor(null); setDraft(null) } }}>
+      <Dialog open={billFor !== null} onOpenChange={(open) => { if (!open) { setBillFor(null); setDraft(null); setBillReady(null) } }}>
         <DialogContent className="sm:max-w-3xl bg-white border-gray-200/90 shadow-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <div className="flex items-center gap-2.5">
               <div className="tone tone-emerald grid size-9 place-items-center rounded-xl">
                 <FileText className="size-5" />
               </div>
-              <DialogTitle className="text-lg font-bold text-gray-900">Create invoice</DialogTitle>
+              <DialogTitle className="text-lg font-bold text-gray-900">{billReady ? "Invoice ready" : "Create invoice"}</DialogTitle>
             </div>
           </DialogHeader>
-          {draft ? (
+          {billReady ? (
+            <div className="space-y-4">
+              <p className="text-sm text-[var(--ink)]">
+                {billReady.number || "This invoice"} is saved. Send that PDF on WhatsApp, or close this and use the button on the card.
+              </p>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => { setBillFor(null); setDraft(null); setBillReady(null) }}>Close</Button>
+                <Button
+                  type="button"
+                  className="bg-[var(--scheme)] text-white hover:bg-[var(--scheme-hover)]"
+                  disabled={whatsappBusy}
+                  onClick={() => {
+                    const order = orders.find((row) => row.id === billFor)
+                    if (!order) return
+                    void openWhatsApp({ ...order, invoice_id: billReady.id, invoice_has_pdf: true })
+                  }}
+                >
+                  Send on WhatsApp
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : draft ? (
             <form className="mt-2 space-y-4" onSubmit={(event) => void createBill(event)}>
               <div className="grid gap-3 rounded-xl border border-gray-200 bg-gray-50/80 p-4 text-sm sm:grid-cols-2">
                 <div>
@@ -1167,6 +1329,46 @@ export function SalesPage() {
                   <p className="text-xs text-gray-600">{[draft.customer_state, draft.customer_phone].filter(Boolean).join(" · ")}</p>
                   <p className="text-xs text-gray-600">GSTIN: {draft.customer_gst_number || "—"}</p>
                 </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {orders.find((row) => row.id === billFor)?.gst_billing === false ? (
+                  <Field label="Document">
+                    <select className="h-9 w-full rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-sm" value={billMeta.document_kind} onChange={(event) => setBillMeta({ ...billMeta, document_kind: event.target.value })}>
+                      <option value="BILL_OF_SUPPLY">Bill of Supply</option>
+                      <option value="ESTIMATE">Estimate</option>
+                      <option value="PROFORMA">Proforma Invoice</option>
+                      <option value="DELIVERY_CHALLAN">Delivery Challan</option>
+                    </select>
+                  </Field>
+                ) : (
+                  <Field label="e-Way Bill No.">
+                    <Input value={billMeta.eway_bill_no} onChange={(event) => setBillMeta({ ...billMeta, eway_bill_no: event.target.value })} />
+                  </Field>
+                )}
+                <Field label="Transport">
+                  <Input value={billMeta.transporter_name} onChange={(event) => setBillMeta({ ...billMeta, transporter_name: event.target.value })} />
+                </Field>
+                <Field label="Packing charge (₹)">
+                  <Input value={billMeta.packing_charge} onChange={(event) => setBillMeta({ ...billMeta, packing_charge: event.target.value })} />
+                </Field>
+                <Field label="Buyer's order no.">
+                  <Input value={billMeta.buyer_order_no} onChange={(event) => setBillMeta({ ...billMeta, buyer_order_no: event.target.value })} />
+                </Field>
+                {orders.find((row) => row.id === billFor)?.gst_billing !== false ? (
+                  <Field label="IRN">
+                    <Input value={billMeta.irn} onChange={(event) => setBillMeta({ ...billMeta, irn: event.target.value })} />
+                  </Field>
+                ) : null}
+                <label className="flex items-center gap-2 text-sm text-[var(--ink)]">
+                  <input type="checkbox" checked={billMeta.show_balance} onChange={(event) => setBillMeta({ ...billMeta, show_balance: event.target.checked })} />
+                  Print previous and current balance
+                </label>
+                {orders.find((row) => row.id === billFor)?.gst_billing !== false ? (
+                  <label className="flex items-center gap-2 text-sm text-[var(--ink)]">
+                    <input type="checkbox" checked={billMeta.reverse_charge} onChange={(event) => setBillMeta({ ...billMeta, reverse_charge: event.target.checked })} />
+                    Reverse charge
+                  </label>
+                ) : null}
               </div>
               <div className="space-y-3">
                 {draft.lines.map((line) => (
@@ -1204,6 +1406,7 @@ export function SalesPage() {
                         </button>
                       ) : null}
                     </Field>
+                    {orders.find((row) => row.id === billFor)?.gst_billing === false ? null : (
                     <Field label="GST %" required>
                       <Input
                         type="number"
@@ -1219,6 +1422,16 @@ export function SalesPage() {
                           }))
                         }
                       />
+                    </Field>
+                    )}
+                    <Field label="Boxes">
+                      <Input value={packing[line.line_id]?.box_count ?? ""} onChange={(event) => setPacking((current) => ({ ...current, [line.line_id]: { box_count: event.target.value, qty_per_box: current[line.line_id]?.qty_per_box ?? "", bundle_note: current[line.line_id]?.bundle_note ?? "" } }))} />
+                    </Field>
+                    <Field label="Per box">
+                      <Input value={packing[line.line_id]?.qty_per_box ?? ""} onChange={(event) => setPacking((current) => ({ ...current, [line.line_id]: { qty_per_box: event.target.value, box_count: current[line.line_id]?.box_count ?? "", bundle_note: current[line.line_id]?.bundle_note ?? "" } }))} />
+                    </Field>
+                    <Field label="Bundle note" className="sm:col-span-2">
+                      <Input placeholder="2 Bundal" value={packing[line.line_id]?.bundle_note ?? ""} onChange={(event) => setPacking((current) => ({ ...current, [line.line_id]: { bundle_note: event.target.value, box_count: current[line.line_id]?.box_count ?? "", qty_per_box: current[line.line_id]?.qty_per_box ?? "" } }))} />
                     </Field>
                   </div>
                 ))}
@@ -1250,6 +1463,46 @@ export function SalesPage() {
               </DialogFooter>
             </form>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={whatsappPreview !== null}
+        onOpenChange={(open) => {
+          if (open) return
+          setWhatsappPreview(null)
+          setWhatsappFor(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md border-gray-200 bg-white">
+          <DialogHeader>
+            <DialogTitle>Send on WhatsApp</DialogTitle>
+          </DialogHeader>
+          {whatsappPreview ? (
+            <p className="text-sm text-[var(--ink)]">
+              {whatsappPreview.document_label} {whatsappPreview.document_number} goes to {whatsappPreview.route_label} {whatsappPreview.masked_number}.
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setWhatsappPreview(null)
+                setWhatsappFor(null)
+              }}
+            >
+              Keep it
+            </Button>
+            <Button
+              type="button"
+              className="bg-[var(--scheme)] text-white hover:bg-[var(--scheme-hover)]"
+              disabled={whatsappBusy}
+              onClick={() => void confirmWhatsApp()}
+            >
+              {whatsappBusy ? "Sending" : "Send"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

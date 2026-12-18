@@ -8,6 +8,7 @@ import {
   Package,
   History,
   Receipt,
+  Wallet,
   Settings,
   ShoppingCart,
   Truck,
@@ -17,7 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
-import { roleCan } from "@/lib/access"
+import { canSeePrices, roleCan } from "@/lib/access"
 
 type NavChild = { to: string; label: string }
 
@@ -62,6 +63,19 @@ export const NAV: NavItem[] = [
     dot: "bg-indigo-600",
     section: "CORE",
     show: (role) => roleCan(role, "view_reports"),
+  },
+  {
+    to: "/payments",
+    label: "Payments",
+    shortLabel: "Payments",
+    icon: Wallet,
+    iconColor: "text-white",
+    iconBg: "bg-[var(--scheme)]",
+    bar: "border-l-[var(--scheme)]",
+    activeBorder: "border-l-[var(--scheme)]",
+    dot: "bg-[var(--scheme)]",
+    section: "CORE",
+    show: (role) => canSeePrices(role),
   },
   {
     to: "/production",
