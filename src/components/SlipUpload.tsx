@@ -3,6 +3,7 @@ import { FileText, ImagePlus } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { uploadFile, errorMessage } from "@/lib/api"
+import { cn } from "@/lib/utils"
 
 export type SlipFile = {
   id: string
@@ -16,13 +17,15 @@ export function SlipUpload({
   files,
   onUploaded,
   required,
+  shape = "row",
 }: {
   label: string
   files: SlipFile[]
   onUploaded: (file: SlipFile) => Promise<void> | void
   required?: boolean
+  shape?: "row" | "square"
 }) {
-  const input = useRef<HTMLInputElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
 
@@ -43,8 +46,45 @@ export function SlipUpload({
       setError(errorMessage(caught))
     } finally {
       setBusy(false)
-      if (input.current) input.current.value = ""
+      if (picker.current) picker.current.value = ""
     }
+  }
+
+  const filePicker = (
+    <input ref={picker} type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => void pick(event.target.files)} />
+  )
+  const preview = files.find((file) => file.content_type.startsWith("image/"))
+
+  if (shape === "square") {
+    return (
+      <div className="grid w-28 gap-1">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => picker.current?.click()}
+          className={cn(
+            "grid size-28 place-items-center overflow-hidden rounded-md border text-center text-[11px] font-medium text-[var(--ink)]",
+            required ? "border-[var(--scheme)] bg-[var(--scheme-soft)]" : "border-[var(--line)] bg-[var(--surface)]",
+          )}
+        >
+          {preview ? (
+            <img src={`/api/attachments/${preview.attachment_id}/file`} alt={preview.filename} className="size-full object-cover" />
+          ) : files[0] ? (
+            <span className="px-2">
+              <FileText className="mx-auto size-4" />
+              <span className="mt-1 block truncate">{files[0].filename}</span>
+            </span>
+          ) : (
+            <span className="px-2">
+              {label}{required ? " *" : ""}
+              <span className="mt-1 block text-[10px] font-normal text-[var(--ink-soft)]">{busy ? "Uploading" : "PNG, JPG, PDF"}</span>
+            </span>
+          )}
+        </button>
+        {filePicker}
+        {error ? <p className="text-[11px] text-rose-700">{error}</p> : null}
+      </div>
+    )
   }
 
   return (
@@ -54,11 +94,11 @@ export function SlipUpload({
           {label}
           {required ? " *" : ""}
         </p>
-        <Button type="button" size="sm" variant="outline" className="h-8 rounded-xl text-xs" disabled={busy} onClick={() => input.current?.click()}>
+        <Button type="button" size="sm" variant="outline" className="h-8 rounded-xl text-xs" disabled={busy} onClick={() => picker.current?.click()}>
           <ImagePlus className="mr-1 size-3.5" />
           {busy ? "Uploading" : "Upload"}
         </Button>
-        <input ref={input} type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => void pick(event.target.files)} />
+        {filePicker}
       </div>
       {files.length ? (
         <div className="flex flex-wrap gap-2">

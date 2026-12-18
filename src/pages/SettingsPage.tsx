@@ -23,6 +23,17 @@ type Company = {
   address: string
   delivery_charge: string
   invoice_prefix: string
+  phone?: string
+  email?: string
+  state_code?: string
+  short_code?: string
+  bank_name?: string
+  bank_account?: string
+  bank_branch_ifsc?: string
+  jurisdiction_state?: string
+  invoice_triplicate?: boolean
+  show_bank_on_nontax?: boolean
+  logo_url?: string
 }
 
 type Named = { id: string; name: string; abbreviation?: string | null; detail?: string | null; expires_at?: string | null }
@@ -357,6 +368,37 @@ export function SettingsPage() {
                   />
                 </Field>
               </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Phone">
+                  <Input value={form.phone ?? ""} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+                </Field>
+                <Field label="Email">
+                  <Input value={form.email ?? ""} onChange={(event) => setForm({ ...form, email: event.target.value })} />
+                </Field>
+                <Field label="State code">
+                  <Input value={form.state_code ?? ""} onChange={(event) => setForm({ ...form, state_code: event.target.value })} />
+                </Field>
+                <Field label="Short code">
+                  <Input value={form.short_code ?? ""} onChange={(event) => setForm({ ...form, short_code: event.target.value })} />
+                </Field>
+                <Field label="Bank name">
+                  <Input value={form.bank_name ?? ""} onChange={(event) => setForm({ ...form, bank_name: event.target.value })} />
+                </Field>
+                <Field label="Account number">
+                  <Input value={form.bank_account ?? ""} onChange={(event) => setForm({ ...form, bank_account: event.target.value })} />
+                </Field>
+                <Field label="Branch and IFSC">
+                  <Input value={form.bank_branch_ifsc ?? ""} onChange={(event) => setForm({ ...form, bank_branch_ifsc: event.target.value })} />
+                </Field>
+                <Field label="Jurisdiction">
+                  <Input value={form.jurisdiction_state ?? ""} onChange={(event) => setForm({ ...form, jurisdiction_state: event.target.value })} />
+                </Field>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={Boolean(form.invoice_triplicate)} onChange={(event) => setForm({ ...form, invoice_triplicate: event.target.checked })} />
+                Add a triplicate copy on tax invoices
+              </label>
 
               <Field label="Plant Operating Address" required>
                 <Input

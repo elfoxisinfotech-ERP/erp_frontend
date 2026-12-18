@@ -7,11 +7,9 @@ import {
   Pencil,
   PlusCircle,
   ShoppingCart,
-  Sparkles,
   Truck,
   X,
   XCircle,
-  Zap,
 } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
@@ -98,6 +96,33 @@ const FLOW = [
   { id: "accounted", label: "Material accounted" },
   { id: "paid", label: "Payment done" },
 ]
+
+function PlateField({ plate, onSave }: { plate: string; onSave: (value: string) => Promise<void> }) {
+  const [value, setValue] = useState(plate)
+  useEffect(() => setValue(plate), [plate])
+  function commit() {
+    const next = value.trim().toUpperCase()
+    if (next === plate.trim().toUpperCase()) return
+    void onSave(next)
+  }
+  return (
+    <label className="grid w-40 gap-1 text-[11px] text-[var(--ink-soft)]">
+      Vehicle plate
+      <input
+        value={value}
+        aria-label="Vehicle plate"
+        onChange={(event) => setValue(event.target.value.toUpperCase())}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return
+          event.preventDefault()
+          event.currentTarget.blur()
+        }}
+        className="h-8 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 font-mono text-xs uppercase text-[var(--ink)]"
+      />
+    </label>
+  )
+}
 
 function purchaseStage(order: { status: string; stock_received: boolean; amount_paid?: string | null; lines: { quantity: string; unit_price: string | null }[] }) {
   if (order.status === "cancelled") return "cancelled"
@@ -230,10 +255,6 @@ export function PurchasesPage() {
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null)
   const [cancelReason, setCancelReason] = useState("")
 
-  // Quick update modal
-  const [quickOrder, setQuickOrder] = useState<Order | null>(null)
-  const [quickForm, setQuickForm] = useState({ status: "initiated", expected_vehicle_plate: "" })
-  const [quickSaving, setQuickSaving] = useState(false)
 
   async function load() {
     try {
@@ -419,36 +440,17 @@ export function PurchasesPage() {
     setShowCreate(true)
   }
 
-  function openQuickUpdate(order: Order) {
-    setQuickOrder(order)
-    setQuickForm({
-      status: purchaseStage(order) === "cancelled" ? "arrived" : purchaseStage(order),
-      expected_vehicle_plate: order.expected_vehicle_plate || "",
-    })
-  }
-
-  async function handleQuickSave(event: FormEvent) {
-    event.preventDefault()
-    if (!quickOrder) return
+  async function savePlate(order: Order, plate: string) {
     setError("")
-    setQuickSaving(true)
     try {
-        if (quickForm.status === "accounted" && !quickOrder.stock_received) {
-          await api(`/api/purchase-orders/${quickOrder.id}/account`, { method: "POST" })
-        }
-        await api(`/api/purchase-orders/${quickOrder.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({
-            expected_vehicle_plate: quickForm.expected_vehicle_plate.trim().toUpperCase() || null,
-          }),
-        })
-        remember(quickOrder.id)
-      setQuickOrder(null)
-      void load().catch((caught) => setError(errorMessage(caught)))
+      await api(`/api/purchase-orders/${order.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ expected_vehicle_plate: plate || null }),
+      })
+      remember(order.id)
+      await load()
     } catch (caught) {
       setError(errorMessage(caught))
-    } finally {
-      setQuickSaving(false)
     }
   }
 
@@ -806,7 +808,7 @@ export function PurchasesPage() {
             heading: "How an order moves",
             items: [
               { label: "Initiated", detail: "The purchase is logged with the supplier." },
-              { label: "In Process", detail: "The supplier is preparing the goods. Quick Update can set this step." },
+              { label: "In Process", detail: "The supplier is preparing the goods. Mark stage done moves the order on." },
               { label: "In Delivery", detail: "The shipment is on the way to the plant. Step back returns it to Initiated, and stock stays unchanged." },
               { label: "Delivered", detail: "Received and stocked adds the quantity to inventory." },
               { label: "Cancelled", detail: "The order is voided and no stock is credited." },
@@ -1012,18 +1014,10 @@ export function PurchasesPage() {
                   </p>
                 ) : null}
 
-                <div className="flex items-start gap-4 p-5">
+                <div className="flex items-start gap-3 p-4">
+                  <div className="flex w-28 shrink-0 flex-col gap-1.5">
                   {can("manage_purchasing") && !locked ? (
-                    <div className="flex w-28 shrink-0 flex-col gap-1.5">
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-7 w-full justify-start rounded-md border border-green-200 bg-green-50 px-2 text-[11px] font-semibold text-green-700 hover:bg-green-100"
-                        onClick={() => openQuickUpdate(order)}
-                      >
-                        <Zap className="mr-1 size-3 text-amber-500" />
-                        Quick Update
-                      </Button>
+                    <>
                       <Button
                         type="button"
                         variant="outline"
@@ -1048,11 +1042,22 @@ export function PurchasesPage() {
                         <XCircle className="mr-1 size-3" />
                         Cancel
                       </Button>
-                    </div>
+                    </>
                   ) : null}
-                  <div className="min-w-0 flex-1 space-y-4">
-                  <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-                    <table className="w-full text-left text-xs">
+                  {(() => {
+                    const receipts = (order.attachments ?? []).filter((file) => file.kind === "supplier_invoice" || file.kind === "received_slip")
+                    const needsReceipt = !order.stock_received && order.status !== "cancelled" && receipts.length === 0
+                    return (
+                      <>
+                        <SlipUpload shape="square" label="Receipt" files={receipts} onUploaded={(file) => linkFile(order, file, "supplier_invoice")} required={needsReceipt} />
+                        {receiptNotice?.id === order.id ? <Notice variant="error">{receiptNotice.message}</Notice> : null}
+                      </>
+                    )
+                  })()}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-3">
+                  <div className="overflow-x-auto">
+                    <table className="w-max max-w-full text-left text-xs">
                       <thead className="border-b border-gray-100 bg-gray-50/50 text-gray-500 uppercase tracking-wider text-[10px] font-semibold">
                         <tr>
                           <th className="px-4 py-2.5">Item Ordered</th>
@@ -1108,55 +1113,11 @@ export function PurchasesPage() {
                   </div>
 
                   <div className="flex flex-wrap items-start gap-3 text-xs">
-                    <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2">
-                      {/* Vehicle Number pill */}
-                      {order.expected_vehicle_plate ? (
-                        <div className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1 font-semibold text-gray-800">
-                          <Truck className="size-3.5" />
-                          <span>Vehicle: <strong>{order.expected_vehicle_plate}</strong></span>
-                          {can("manage_purchasing") && !locked ? (
-                            <button
-                              type="button"
-                              className="ml-1 text-gray-500 hover:text-gray-900"
-                              onClick={() => openQuickUpdate(order)}
-                              title="Update Vehicle Number"
-                            >
-                              <Pencil className="size-3" />
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : can("manage_purchasing") && !locked ? (
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-gray-300 bg-gray-50 px-3 py-1 text-xs text-gray-600 hover:border-green-500 hover:text-green-700 transition-colors"
-                          onClick={() => openQuickUpdate(order)}
-                        >
-                          <Truck className="size-3.5" />
-                          <span>+ Set Vehicle Plate</span>
-                        </button>
-                      ) : (
-                        <span className="text-xs text-gray-400">Vehicle not assigned</span>
-                      )}
-
-                      {(() => {
-                        const receipts = (order.attachments ?? []).filter((file) => file.kind === "supplier_invoice" || file.kind === "received_slip")
-                        const needsReceipt = !order.stock_received && order.status !== "cancelled" && receipts.length === 0
-                        return (
-                          <div className="grid min-w-56 flex-1 gap-2">
-                            <div
-                              className={cn(
-                                "grid gap-2 rounded-xl border p-3",
-                                needsReceipt
-                                  ? "border-[var(--scheme)] bg-[var(--scheme-soft)] shadow-[0_0_0_3px_var(--scheme-soft)]"
-                                  : "border-gray-100",
-                              )}
-                            >
-                              <SlipUpload label="Receipt" files={receipts} onUploaded={(file) => linkFile(order, file, "supplier_invoice")} required={needsReceipt} />
-                            </div>
-                            {receiptNotice?.id === order.id ? <Notice variant="error">{receiptNotice.message}</Notice> : null}
-                          </div>
-                        )
-                      })()}
+                    {can("manage_purchasing") && !locked ? (
+                      <PlateField plate={order.expected_vehicle_plate || ""} onSave={(plate) => savePlate(order, plate)} />
+                    ) : (
+                      <span className="text-xs text-gray-400">{order.expected_vehicle_plate ? `Vehicle ${order.expected_vehicle_plate}` : "Vehicle not assigned"}</span>
+                    )}
                       {order.stock_received ? (
                         <span className="tone tone-emerald inline-flex items-center gap-1.5 rounded-xl px-3 py-1 font-semibold">
                           <CheckCircle2 className="size-3.5" />
@@ -1167,7 +1128,6 @@ export function PurchasesPage() {
                           </Link>
                         </span>
                       ) : null}
-                    </div>
                   </div>
 
                   {/* Cancelled Notice Banner */}
@@ -1201,89 +1161,6 @@ export function PurchasesPage() {
           })}
         </div>
       )}
-
-      {/* QUICK UPDATE MODAL (Status & Delivery Vehicle Plate) */}
-      <Dialog open={quickOrder !== null} onOpenChange={(open) => !open && setQuickOrder(null)}>
-        <DialogContent className="sm:max-w-md border-gray-200 bg-white">
-          <DialogHeader>
-            <div className="flex items-center gap-2.5">
-              <div className="tone tone-amber grid size-9 place-items-center rounded-xl">
-                <Zap className="size-4.5" />
-              </div>
-              <div>
-                <DialogTitle className="text-lg font-bold text-gray-900">Quick Update PO</DialogTitle>
-                <DialogDescription className="text-xs text-gray-500">
-                  Update order status and truck delivery vehicle number plate.
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-
-          {quickOrder ? (
-            <form onSubmit={handleQuickSave} className="space-y-4 mt-2">
-              <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs space-y-1">
-                <p className="font-semibold text-gray-900">
-                  {quickOrder.supplier_name || "Supplier PO"} · {quickOrder.lines.map((l) => l.item_name).filter(Boolean).join(", ")}
-                </p>
-                <p className="text-gray-400 font-mono text-[11px]">PO #{quickOrder.id.slice(0, 8).toUpperCase()}</p>
-              </div>
-
-              <OrderFlow status={quickForm.status} compact />
-
-              <Field label="Step">
-                <select
-                  className={selectClass}
-                  value={quickForm.status}
-                  onChange={(e) => setQuickForm({ ...quickForm, status: e.target.value })}
-                >
-                  {FLOW.map((status) => (
-                    <option key={status.id} value={status.id}>
-                      {status.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-
-              <Field label="Delivery Vehicle Plate Number" hint="e.g. MH-12-AB-1234">
-                <div className="relative">
-                  <Truck className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-gray-400" />
-                  <Input
-                    className="pl-9 font-mono uppercase bg-white border-gray-200 text-gray-900"
-                    placeholder="e.g. MH-12-AB-1234"
-                    value={quickForm.expected_vehicle_plate}
-                    onChange={(e) =>
-                      setQuickForm({
-                        ...quickForm,
-                        expected_vehicle_plate: e.target.value.toUpperCase(),
-                      })
-                    }
-                  />
-                </div>
-              </Field>
-
-              <DialogFooter className="border-t border-gray-100 pt-4">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="rounded-xl border-gray-200 text-gray-700 hover:bg-gray-50"
-                  onClick={() => setQuickOrder(null)}
-                  disabled={quickSaving}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={quickSaving}
-                  className="rounded-xl bg-green-600 font-semibold text-white shadow-sm shadow-green-600/20 hover:bg-green-700 transition-all"
-                >
-                  <Sparkles className="mr-1.5 size-4 text-white" />
-                  {quickSaving ? "Saving..." : "Save Quick Update"}
-                </Button>
-              </DialogFooter>
-            </form>
-          ) : null}
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={cancelTarget !== null} onOpenChange={(open) => { if (!open) setCancelTarget(null) }}>
         <DialogContent className="sm:max-w-md border-gray-200 bg-white">
