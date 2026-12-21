@@ -14,8 +14,10 @@ import {
 } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { TabWrite } from "@/components/TabWrite"
 import { FloorPay } from "@/components/FloorPay"
 import { IdentityForm, type IdentityValues } from "@/components/IdentityForm"
+import { TabAccessGrid } from "@/components/TabAccessGrid"
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
 import { Notice, PageTitle } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
@@ -42,16 +44,19 @@ import { api, errorMessage, type AttendanceRow, type Page, type RoleRecord, type
 import { holidayName } from "@/lib/holidays"
 import { useFormBusy } from "@/lib/busy"
 import { ROLE_NOTES, ROLE_ORDER, ROLE_THEME, canEditIdentity, roleLabel } from "@/lib/roles"
+import { normalizeTabMap, roleTabDefaults, type TabPermissionMap } from "@/lib/tabPermissions"
 
 const KEEPER_SUPER_ADMIN = "elfoxisinfotech.team@gmail.com"
 import { cn } from "@/lib/utils"
 
 export function AdminPage() {
-  const { user, canAccessAdmin } = useAuth()
+  const { user, canAccessAdmin, canEditTab, refreshUser } = useAuth()
   const [members, setMembers] = useState<UserProfile[]>([])
   const [roles, setRoles] = useState<RoleRecord[]>([])
   const [inviteOpen, setInviteOpen] = useState(false)
   const [editing, setEditing] = useState<UserProfile | null>(null)
+  const [accessMember, setAccessMember] = useState<UserProfile | null>(null)
+  const [accessMap, setAccessMap] = useState<TabPermissionMap>(roleTabDefaults("staff"))
   const [error, setError] = useState("")
   const [editError, setEditError] = useState("")
   const [notice, setNotice] = useState("")
@@ -74,6 +79,7 @@ export function AdminPage() {
     last_name: "",
     role_id: "",
   })
+  const [inviteTabs, setInviteTabs] = useState<TabPermissionMap>(roleTabDefaults("staff"))
 
   async function load() {
     try {
@@ -143,6 +149,7 @@ export function AdminPage() {
           ...form,
           role_id: inviteRole,
           last_name: form.last_name || null,
+          tab_permissions: inviteTabs,
         }),
       })
       setNotice(result.message)
@@ -154,6 +161,7 @@ export function AdminPage() {
         last_name: "",
         role_id: roles.find((role) => role.role_name === "staff")?.id ?? roles[0]?.id ?? "",
       })
+      setInviteTabs(roleTabDefaults("staff"))
     } catch (caught) {
       setError(errorMessage(caught))
     }
@@ -186,6 +194,29 @@ export function AdminPage() {
     } finally {
       setPending(false)
     }
+    })
+  }
+
+  async function saveAccess(event: FormEvent) {
+    event.preventDefault()
+    if (!accessMember) return
+    setEditError("")
+    await guard(async () => {
+      setPending(true)
+      try {
+        const updated = await api<UserProfile>(`/api/users/${accessMember.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ tab_permissions: accessMap }),
+        })
+        setMembers((current) => current.map((member) => (member.id === updated.id ? updated : member)))
+        setAccessMember(null)
+        setNotice("Tab access updated.")
+        await refreshUser().catch(() => undefined)
+      } catch (caught) {
+        setEditError(errorMessage(caught))
+      } finally {
+        setPending(false)
+      }
     })
   }
 
@@ -257,6 +288,7 @@ export function AdminPage() {
         icon={Users}
         badge={`${members.length} Members`}
         action={
+          <TabWrite tab="users">
           <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
             <DialogTrigger asChild>
               <Button className="rounded-xl bg-green-600 hover:bg-green-700 font-semibold text-white shadow-xs transition-all active:scale-[0.98]">
@@ -318,7 +350,11 @@ export function AdminPage() {
                     id="role_id"
                     className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-900 shadow-2xs focus:border-green-600 focus:ring-2 focus:ring-green-500/20 focus:outline-none"
                     value={inviteRoles.some((role) => role.id === form.role_id) ? form.role_id : inviteRoles.find((role) => role.role_name === "staff")?.id ?? ""}
-                    onChange={(event) => setForm({ ...form, role_id: event.target.value })}
+                    onChange={(event) => {
+                      const nextRole = inviteRoles.find((role) => role.id === event.target.value)
+                      setForm({ ...form, role_id: event.target.value })
+                      setInviteTabs(roleTabDefaults(nextRole?.role_name))
+                    }}
                     required
                   >
                     {inviteRoles.map((role) => (
@@ -328,6 +364,11 @@ export function AdminPage() {
                     ))}
                   </select>
                 </div>
+                <TabAccessGrid
+                  roleName={inviteRoles.find((role) => role.id === form.role_id)?.role_name ?? "staff"}
+                  value={inviteTabs}
+                  onChange={setInviteTabs}
+                />
                 {error ? <p className="text-xs font-semibold text-rose-600">{error}</p> : null}
                 <DialogFooter className="mt-2 border-t border-gray-100 pt-3">
                   <Button
@@ -338,6 +379,7 @@ export function AdminPage() {
                   >
                     Cancel
                   </Button>
+                  <TabWrite tab="users">
                   <Button
                     type="submit"
                     disabled={busy}
@@ -345,10 +387,12 @@ export function AdminPage() {
                   >
                     Send Invitation
                   </Button>
+                  </TabWrite>
                 </DialogFooter>
               </form>
             </DialogContent>
           </Dialog>
+          </TabWrite>
         }
       />
 
@@ -428,6 +472,7 @@ export function AdminPage() {
                 className="min-h-20 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900"
               />
               {extraSuperAdmins.filter((member) => member.id !== user.id).map((member) => (
+                <TabWrite tab="users">
                 <Button
                   key={member.id}
                   type="button"
@@ -438,6 +483,7 @@ export function AdminPage() {
                 >
                   Remove {member.email}
                 </Button>
+                </TabWrite>
               ))}
             </div>
           ) : (
@@ -524,6 +570,7 @@ export function AdminPage() {
                           )}
                         </TableCell>
                         <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
                           {editable ? (
                             <Button
                               variant="outline"
@@ -539,6 +586,20 @@ export function AdminPage() {
                               Edit
                             </Button>
                           ) : null}
+                          <TabWrite tab="users">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="rounded-none border-black bg-white text-xs font-semibold text-gray-800 hover:bg-gray-50"
+                            onClick={() => {
+                              setAccessMember(member)
+                              setAccessMap(normalizeTabMap(member.effective_tab_permissions ?? member.tab_permissions, member.role_name))
+                            }}
+                          >
+                            Edit Access
+                          </Button>
+                          </TabWrite>
+                          </div>
                         </TableCell>
                       </TableRow>
                     )
@@ -582,18 +643,20 @@ export function AdminPage() {
                   email: editing.email,
                   identity_overridden: user.role_name === "super_admin" ? true : editing.identity_overridden,
                 }}
-                disabled={false}
+                disabled={!canEditTab("users")}
                 pending={pending}
                 error={editError}
                 showOverride={user.role_name === "super_admin"}
                 onSubmit={saveIdentity}
+                saveWrap={(save) => <TabWrite tab="users">{save}</TabWrite>}
               />
               <div className="mt-4 grid gap-2 border-t border-gray-100 pt-4">
                 <Label htmlFor="member_role" className="text-xs font-semibold text-gray-700">Designation</Label>
                 <select
                   id="member_role"
-                  className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-900"
+                  className="h-10 rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-900 disabled:opacity-50"
                   value={roleId}
+                  disabled={!canEditTab("users")}
                   onChange={(event) => setRoleId(event.target.value)}
                 >
                   {orderedRoles
@@ -619,6 +682,7 @@ export function AdminPage() {
                     placeholder="Why this member is leaving"
                     className="min-h-20 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900"
                   />
+                  <TabWrite tab="users">
                   <Button
                     type="submit"
                     variant="outline"
@@ -627,6 +691,7 @@ export function AdminPage() {
                   >
                     Remove member
                   </Button>
+                  </TabWrite>
                 </form>
               ) : editing.email.trim().toLowerCase() === KEEPER_SUPER_ADMIN && superAdmins.length > 1 ? (
                 <p className="mt-4 border-t border-gray-100 pt-4 text-xs text-gray-500">
@@ -635,6 +700,32 @@ export function AdminPage() {
               ) : null}
             </div>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={accessMember !== null} onOpenChange={(open) => !open && setAccessMember(null)}>
+        <DialogContent className="sm:max-w-lg border-gray-200 bg-white">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-gray-900">Edit Access</DialogTitle>
+            <DialogDescription>
+              {accessMember ? `${accessMember.first_name} ${accessMember.last_name ?? ""}`.trim() : "Member"} · {roleLabel(accessMember?.role_name)}
+            </DialogDescription>
+          </DialogHeader>
+          <form className="grid gap-4" onSubmit={(event) => void saveAccess(event)}>
+            <TabAccessGrid
+              roleName={accessMember?.role_name ?? "staff"}
+              value={accessMap}
+              onChange={setAccessMap}
+              lockUsers={accessMember?.role_name === "super_admin"}
+            />
+            {editError ? <p className="text-xs font-semibold text-rose-600">{editError}</p> : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAccessMember(null)}>Cancel</Button>
+              <TabWrite tab="users">
+              <Button type="submit" disabled={pending || busy}>Save access</Button>
+              </TabWrite>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

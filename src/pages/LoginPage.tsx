@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom"
 import { Eye } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { markAccessNoticeAfterLogin } from "@/components/AccessNoticeDialog"
 import { AuthCard } from "@/components/AuthCard"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -12,7 +13,7 @@ import { acceptsDemoLogin, enterDemo } from "@/lib/demo"
 
 export function LoginPage() {
   const navigate = useNavigate()
-  const { setUser } = useAuth()
+  const { setUser, refreshUser } = useAuth()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
@@ -38,7 +39,9 @@ export function LoginPage() {
             method: "POST",
             body: JSON.stringify({ email, password }),
           })
+      markAccessNoticeAfterLogin()
       setUser(user)
+      await refreshUser().catch(() => undefined)
       navigate("/dashboard")
     } catch (caught) {
       setError(errorMessage(caught))

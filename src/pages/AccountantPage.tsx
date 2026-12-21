@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { TabWrite } from "@/components/TabWrite"
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
 import { Field, Notice, PageTitle, StatusBadge } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
@@ -83,9 +84,8 @@ export function JobApprovalPage() {
   const [signoff, setSignoff] = useState({ note: "", staffName: "", area: "", produced: "" })
   const [logs, setLogs] = useState<Record<string, ApprovalLog[]>>({})
   const [logsReady, setLogsReady] = useState(false)
-  const { user, can } = useAuth()
+  const { user } = useAuth()
   const approver = [user?.first_name, user?.last_name].filter(Boolean).join(" ")
-  const mayApprove = can("approve_jobs")
 
   async function load() {
     const jobPage = await api<Page<Job>>("/api/production-jobs/?page=1&page_size=500")
@@ -198,6 +198,7 @@ export function JobApprovalPage() {
         icon={Receipt}
         badge={`${jobs.length} Queued`}
         action={
+          <TabWrite tab="accountant">
           <Dialog open={showAdjustModal} onOpenChange={setShowAdjustModal}>
             <DialogTrigger asChild>
               <Button className="rounded-xl bg-green-600 hover:bg-green-700 font-semibold text-white shadow-xs transition-all active:scale-[0.98]">
@@ -258,6 +259,7 @@ export function JobApprovalPage() {
                   >
                     Cancel
                   </Button>
+                  <TabWrite tab="accountant">
                   <Button
                     type="submit"
                     disabled={busy}
@@ -266,10 +268,12 @@ export function JobApprovalPage() {
                     <CreditCard className="mr-1.5 size-4" />
                     Commit Audit Adjustment
                   </Button>
+                  </TabWrite>
                 </div>
               </form>
             </DialogContent>
           </Dialog>
+          </TabWrite>
         }
       />
 
@@ -318,8 +322,7 @@ export function JobApprovalPage() {
                     </div>
                     <StatusBadge status="awaiting_approval" />
                   </div>
-                  {mayApprove ? (
-                    openJob === job.id ? (
+                  {openJob === job.id ? (
                       <form className="mt-3 grid gap-2" onSubmit={(event) => void approve(job, event)}>
                         <Field label="Actual good quantity" required>
                           <Input required type="number" min="0" step="0.001" value={signoff.produced} onChange={(event) => setSignoff({ ...signoff, produced: event.target.value })} />
@@ -337,16 +340,19 @@ export function JobApprovalPage() {
                           <Input value={approver} readOnly />
                         </Field>
                         <div className="flex gap-2">
+                          <TabWrite tab="accountant">
                           <Button type="submit" disabled={busy} className="h-8 bg-[var(--scheme)] text-xs text-white">Approve</Button>
+                          </TabWrite>
                           <Button type="button" variant="outline" className="h-8 text-xs" onClick={() => setOpenJob(null)}>Cancel</Button>
                         </div>
                       </form>
                     ) : (
+                      <TabWrite tab="accountant">
                       <Button type="button" className="mt-3 h-8 bg-[var(--scheme)] text-xs text-white" onClick={() => { setOpenJob(job.id); setSignoff({ note: "", staffName: "", area: "", produced: estimateOf(job) }) }}>
                         Approve here
                       </Button>
-                    )
-                  ) : null}
+                      </TabWrite>
+                    )}
                 </div>
               ))
             )}

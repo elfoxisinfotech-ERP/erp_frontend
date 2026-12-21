@@ -556,21 +556,30 @@ tbody tr {
 }
 
 /* ─── Scrollbar ──────────────────────────────────────── */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+html::-webkit-scrollbar-button,
+body::-webkit-scrollbar-button,
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
 .form-scroll,
 .custom-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-}
-.form-scroll::-webkit-scrollbar,
-.custom-scroll::-webkit-scrollbar { width: 4px; height: 4px; }
-.form-scroll::-webkit-scrollbar-track,
-.custom-scroll::-webkit-scrollbar-track { background: transparent; }
-.form-scroll::-webkit-scrollbar-thumb,
-.custom-scroll::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 999px;
 }
 
 /* ─── Mobile bottom nav active ───────────────────────── */
@@ -834,11 +843,6 @@ html.dark :is(.text-amber-950, .text-amber-900, .text-amber-800, .text-amber-700
 html.dark :is(.text-rose-900, .text-rose-800, .text-rose-700, .text-rose-600, .text-red-900, .text-red-700, .text-red-600) {
   color: #f47067 !important;
 }
-html.dark .form-scroll,
-html.dark .custom-scroll {
-  scrollbar-color: rgba(173, 181, 192, 0.28) transparent;
-}
-
 /* Financial Figures — Coinbase money plate */
 .money-figure {
   font-family: ui-monospace, "SF Mono", Menlo, monospace !important;

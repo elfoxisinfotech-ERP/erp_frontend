@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react"
-import { Navigate } from "react-router-dom"
 import {
   Building2,
   Save,
@@ -8,6 +7,7 @@ import {
 } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { TabWrite } from "@/components/TabWrite"
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
 import { Field, Notice, PageTitle } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
@@ -146,7 +146,9 @@ function CatalogList({
         <Input value={name} placeholder={placeholder} onChange={(event) => setName(event.target.value)} />
         {withAbbreviation ? <Input value={abbreviation} placeholder="Abbreviation, such as kg" maxLength={16} onChange={(event) => setAbbreviation(event.target.value)} /> : null}
         {withDetail ? <Input value={detail} placeholder="Contains, such as 12 pieces" onChange={(event) => setDetail(event.target.value)} /> : null}
+        <TabWrite tab="settings">
         <Button type="submit" className="h-10 shrink-0 rounded-md bg-[var(--scheme)] text-sm font-medium text-white hover:bg-[var(--scheme-hover)]">Add</Button>
+        </TabWrite>
       </form>
       {open ? (
         <div className="mt-3 divide-y divide-[var(--line)] border-t border-[var(--line)]">
@@ -168,7 +170,9 @@ function CatalogList({
                     <Input value={draftName} onChange={(event) => setDraftName(event.target.value)} />
                     {withAbbreviation ? <Input value={draftAbbreviation} placeholder="Abbreviation, such as kg" maxLength={16} onChange={(event) => setDraftAbbreviation(event.target.value)} /> : null}
                     {withDetail ? <Input value={draftDetail} placeholder="Contains, such as 12 pieces" onChange={(event) => setDraftDetail(event.target.value)} /> : null}
+                    <TabWrite tab="settings">
                     <Button type="submit" className="h-10 rounded-md bg-[var(--scheme)] text-sm font-medium text-white hover:bg-[var(--scheme-hover)]">Save</Button>
+                    </TabWrite>
                     <Button type="button" variant="outline" className="h-10 rounded-md" onClick={() => setEditing(null)}>Cancel</Button>
                   </form>
                 ) : (
@@ -180,6 +184,7 @@ function CatalogList({
                       {expiry ? <span className="ml-2 text-xs font-normal text-[var(--ink-soft)]">{expiry}</span> : null}
                     </span>
                     <span className="flex items-center gap-2">
+                      <TabWrite tab="settings">
                       <button
                         type="button"
                         className="text-sm font-medium text-[var(--scheme)]"
@@ -192,7 +197,10 @@ function CatalogList({
                       >
                         Edit
                       </button>
+                      </TabWrite>
+                      <TabWrite tab="settings">
                       <button type="button" className="text-sm font-medium text-[var(--ink-soft)]" onClick={() => void remove(item)}>Remove</button>
+                      </TabWrite>
                     </span>
                   </>
                 )}
@@ -220,7 +228,9 @@ function CatalogList({
             </label>
           </div>
           <div className="mt-3 flex gap-2">
+            <TabWrite tab="settings">
             <Button type="button" className="h-10 rounded-md bg-[var(--scheme)] text-sm font-medium text-white hover:bg-[var(--scheme-hover)]" onClick={() => void confirmReplace()}>Move and remove</Button>
+            </TabWrite>
             <Button type="button" variant="outline" className="h-10 rounded-md" onClick={() => setReplacing(null)}>Cancel</Button>
           </div>
         </div>
@@ -230,7 +240,8 @@ function CatalogList({
 }
 
 export function SettingsPage() {
-  const { can } = useAuth()
+  const { canEditTab } = useAuth()
+  const viewOnly = !canEditTab("settings")
   const [form, setForm] = useState<Company | null>(null)
   const [error, setError] = useState("")
   const [saved, setSaved] = useState(false)
@@ -285,8 +296,6 @@ export function SettingsPage() {
     await loadCatalog()
   }
 
-  if (!can("manage_company")) return <Navigate to="/dashboard" replace />
-
   async function save(event: FormEvent) {
     event.preventDefault()
     if (!form) return
@@ -338,6 +347,7 @@ export function SettingsPage() {
                 <Field label="Company Registered Name" required>
                   <Input
                     required
+                    disabled={viewOnly}
                     value={form.company_name}
                     onChange={(event) => setForm({ ...form, company_name: event.target.value })}
                   />
@@ -345,6 +355,7 @@ export function SettingsPage() {
                 <Field label="GSTIN Identification" required>
                   <Input
                     required
+                    disabled={viewOnly}
                     value={form.gstin}
                     onChange={(event) => setForm({ ...form, gstin: event.target.value })}
                   />
@@ -355,6 +366,7 @@ export function SettingsPage() {
                 <Field label="Home State Jurisdiction" required>
                   <Input
                     required
+                    disabled={viewOnly}
                     value={form.state}
                     onChange={(event) => setForm({ ...form, state: event.target.value })}
                   />
@@ -362,6 +374,7 @@ export function SettingsPage() {
                 <Field label="Invoice Number Prefix" required>
                   <Input
                     required
+                    disabled={viewOnly}
                     placeholder="e.g. SDS-2026-"
                     value={form.invoice_prefix}
                     onChange={(event) => setForm({ ...form, invoice_prefix: event.target.value })}
@@ -371,38 +384,39 @@ export function SettingsPage() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Phone">
-                  <Input value={form.phone ?? ""} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+                  <Input disabled={viewOnly} value={form.phone ?? ""} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
                 </Field>
                 <Field label="Email">
-                  <Input value={form.email ?? ""} onChange={(event) => setForm({ ...form, email: event.target.value })} />
+                  <Input disabled={viewOnly} value={form.email ?? ""} onChange={(event) => setForm({ ...form, email: event.target.value })} />
                 </Field>
                 <Field label="State code">
-                  <Input value={form.state_code ?? ""} onChange={(event) => setForm({ ...form, state_code: event.target.value })} />
+                  <Input disabled={viewOnly} value={form.state_code ?? ""} onChange={(event) => setForm({ ...form, state_code: event.target.value })} />
                 </Field>
                 <Field label="Short code">
-                  <Input value={form.short_code ?? ""} onChange={(event) => setForm({ ...form, short_code: event.target.value })} />
+                  <Input disabled={viewOnly} value={form.short_code ?? ""} onChange={(event) => setForm({ ...form, short_code: event.target.value })} />
                 </Field>
                 <Field label="Bank name">
-                  <Input value={form.bank_name ?? ""} onChange={(event) => setForm({ ...form, bank_name: event.target.value })} />
+                  <Input disabled={viewOnly} value={form.bank_name ?? ""} onChange={(event) => setForm({ ...form, bank_name: event.target.value })} />
                 </Field>
                 <Field label="Account number">
-                  <Input value={form.bank_account ?? ""} onChange={(event) => setForm({ ...form, bank_account: event.target.value })} />
+                  <Input disabled={viewOnly} value={form.bank_account ?? ""} onChange={(event) => setForm({ ...form, bank_account: event.target.value })} />
                 </Field>
                 <Field label="Branch and IFSC">
-                  <Input value={form.bank_branch_ifsc ?? ""} onChange={(event) => setForm({ ...form, bank_branch_ifsc: event.target.value })} />
+                  <Input disabled={viewOnly} value={form.bank_branch_ifsc ?? ""} onChange={(event) => setForm({ ...form, bank_branch_ifsc: event.target.value })} />
                 </Field>
                 <Field label="Jurisdiction">
-                  <Input value={form.jurisdiction_state ?? ""} onChange={(event) => setForm({ ...form, jurisdiction_state: event.target.value })} />
+                  <Input disabled={viewOnly} value={form.jurisdiction_state ?? ""} onChange={(event) => setForm({ ...form, jurisdiction_state: event.target.value })} />
                 </Field>
               </div>
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={Boolean(form.invoice_triplicate)} onChange={(event) => setForm({ ...form, invoice_triplicate: event.target.checked })} />
+                <input type="checkbox" disabled={viewOnly} checked={Boolean(form.invoice_triplicate)} onChange={(event) => setForm({ ...form, invoice_triplicate: event.target.checked })} />
                 Add a triplicate copy on tax invoices
               </label>
 
               <Field label="Plant Operating Address" required>
                 <Input
                   required
+                  disabled={viewOnly}
                   value={form.address}
                   onChange={(event) => setForm({ ...form, address: event.target.value })}
                 />
@@ -415,6 +429,7 @@ export function SettingsPage() {
                 </div>
                 <Field label="Flat Dispatch Delivery Charge (₹, Tax-Exempt)">
                   <Input
+                    disabled={viewOnly}
                     value={form.delivery_charge}
                     onChange={(event) => setForm({ ...form, delivery_charge: event.target.value })}
                   />
@@ -422,6 +437,7 @@ export function SettingsPage() {
               </div>
 
               <div className="flex justify-end border-t border-gray-100 pt-3">
+                <TabWrite tab="settings">
                 <Button
                   type="submit"
                   disabled={busy}
@@ -430,6 +446,7 @@ export function SettingsPage() {
                   <Save className="mr-1.5 size-4" />
                   Save Company Configuration
                 </Button>
+                </TabWrite>
               </div>
             </form>
           </CardContent>

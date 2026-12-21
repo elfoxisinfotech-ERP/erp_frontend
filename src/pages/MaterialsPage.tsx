@@ -5,6 +5,7 @@ import { Boxes, Loader2, Pencil, PlusCircle, Search } from "lucide-react"
 import { useAuth } from "@/auth/AuthContext"
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
 import { Field, Notice, PageTitle } from "@/components/plant-ui"
+import { TabWrite } from "@/components/TabWrite"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -19,6 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { canSeePrices } from "@/lib/access"
 import { api, errorMessage, peek, type Page } from "@/lib/api"
 import { useFormBusy } from "@/lib/busy"
+import { THIRD_SUB_TAB_LABEL } from "@/lib/tabPermissions"
 import { useRefreshWhenShown } from "@/lib/visible"
 import { cn } from "@/lib/utils"
 import { MaterialUseDialog } from "@/pages/MaterialRecordPage"
@@ -59,10 +61,6 @@ function bucketOf(categories: Category[], id: string | null): FamilyFilter {
   const family = familyOf(categories, id ?? "")
   if (family === "circle" || family === "pl" || family === "pharma") return family
   return "others"
-}
-
-function isBoughtPart(categories: Category[], id: string | null) {
-  return familyOf(categories, id ?? "") === "bought parts"
 }
 
 function availableTone(status: string | null | undefined) {
@@ -114,6 +112,27 @@ type Material = {
   grade?: string | null
   size?: string | null
   is_remnant?: boolean
+  item_class?: string
+}
+
+type StockTab = "RAW_MATERIAL" | "PART" | "OTHER"
+
+type LedgerEntry = {
+  date: string
+  source_type: string
+  reference_no: string
+  location_name: string
+  qty_in: string
+  qty_out: string
+  notes: string | null
+}
+
+type MaterialLedger = {
+  item: { id: string; name: string; item_class: string; category: string; unit: string }
+  total_stock: string
+  stock_by_location: { location_name: string; quantity: string }[]
+  entries: LedgerEntry[]
+  total_entries: number
 }
 
 const selectClass =
@@ -136,22 +155,22 @@ const emptyForm = {
 }
 
 export function MaterialsPage() {
-  const { user, can } = useAuth()
+  const { user } = useAuth()
   const prices = canSeePrices(user?.role_name)
   const [rows, setRows] = useState<Material[]>(
-    () => peek<Page<Material>>("/api/raw-materials/?page=1&page_size=100&q=")?.items ?? [],
+    () => peek<Page<Material>>("/api/raw-materials/?page=1&page_size=100&q=&item_class=RAW_MATERIAL")?.items ?? [],
   )
   const [units, setUnits] = useState<Named[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [params, setParams] = useSearchParams()
-  const boughtOnly = params.get("view") === "bought"
+  const stockTab: StockTab = params.get("class") === "PART" ? "PART" : params.get("class") === "OTHER" ? "OTHER" : "RAW_MATERIAL"
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [query, setQuery] = useState("")
   const [family, setFamily] = useState<FamilyFilter>("all")
   const [subsOn, setSubsOn] = useState<string[]>([])
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(
-    () => peek<Page<Material>>("/api/raw-materials/?page=1&page_size=100&q=") === undefined,
+    () => peek<Page<Material>>("/api/raw-materials/?page=1&page_size=100&q=&item_class=RAW_MATERIAL") === undefined,
   )
   const [searching, setSearching] = useState(false)
   const { busy, guard } = useFormBusy()
@@ -160,15 +179,16 @@ export function MaterialsPage() {
   const [boughtName, setBoughtName] = useState("")
   const [editing, setEditing] = useState<Material | null>(null)
   const [useId, setUseId] = useState<string | null>(null)
+  const [ledgerId, setLedgerId] = useState<string | null>(null)
   const [adjustQty, setAdjustQty] = useState("")
   const [adjustReason, setAdjustReason] = useState("")
   const [form, setForm] = useState(emptyForm)
 
-  async function load(search = query, asFilter = false) {
+  async function load(search = query, asFilter = false, itemClass = stockTab) {
     if (asFilter) setSearching(true)
     try {
     const [materials, unitPage, categoryPage, supplierPage] = await Promise.all([
-      api<Page<Material>>(`/api/raw-materials/?page=1&page_size=100&q=${encodeURIComponent(search)}`),
+      api<Page<Material>>(`/api/raw-materials/?page=1&page_size=100&q=${encodeURIComponent(search)}&item_class=${itemClass}`),
       api<Page<Named>>("/api/measurement-units?page=1&page_size=100"),
       api<Page<Category>>("/api/raw-materials/categories?page=1&page_size=100"),
       api<Page<Supplier>>("/api/suppliers?page=1&page_size=100"),
@@ -189,8 +209,8 @@ export function MaterialsPage() {
   }
 
   useEffect(() => {
-    void load("").catch((caught) => setError(errorMessage(caught)))
-  }, [])
+    void load("", false, stockTab).catch((caught) => setError(errorMessage(caught)))
+  }, [stockTab])
   useRefreshWhenShown("/materials", () => load(), (caught) => setError(errorMessage(caught)))
 
   function payload() {
@@ -211,6 +231,7 @@ export function MaterialsPage() {
       thickness: metal ? form.thickness || null : null,
       grade: family === "pl" ? form.grade || null : null,
       size: metal ? form.size || null : null,
+      item_class: stockTab,
     }
   }
 
@@ -225,8 +246,8 @@ export function MaterialsPage() {
 
   async function addBoughtPart(name: string) {
     await api("/api/raw-materials/bought-parts", { method: "POST", body: JSON.stringify({ name }) })
-    setParams({ view: "bought" })
-    void load().catch((caught) => setError(errorMessage(caught)))
+    setParams({ class: "PART" })
+    void load("", false, "PART").catch((caught) => setError(errorMessage(caught)))
   }
 
   async function create(event: FormEvent) {
@@ -301,13 +322,21 @@ export function MaterialsPage() {
 
   const supplierName = (id: string | null) =>
     suppliers.find((item) => item.id === id)?.supplier_company_name ?? "None"
-  const pool = boughtOnly ? rows.filter((row) => isBoughtPart(categories, row.category_id)) : rows
-  const subChoices = subsFor(categories, family).filter((item) => pool.some((row) => row.category_id === item.id))
+  const pool = rows
+  const subChoices = stockTab === "RAW_MATERIAL" ? subsFor(categories, family).filter((item) => pool.some((row) => row.category_id === item.id)) : []
   const stockRows = pool.filter((row) => {
+    if (stockTab !== "RAW_MATERIAL") return true
     if (family !== "all" && bucketOf(categories, row.category_id) !== family) return false
     if (subsOn.length > 0 && !subsOn.includes(row.category_id ?? "")) return false
     return true
   })
+  const addLabel = stockTab === "PART" ? "Add Part" : stockTab === "OTHER" ? `Add ${THIRD_SUB_TAB_LABEL}` : "Add Raw Material"
+  const emptyCopy =
+    stockTab === "PART"
+      ? "No parts recorded yet. Add a part to start this list."
+      : stockTab === "OTHER"
+        ? `No ${THIRD_SUB_TAB_LABEL.toLowerCase()} items recorded yet. Add an item to start this list.`
+        : "No raw materials match the query."
 
   function pickFamily(next: FamilyFilter) {
     setFamily(next)
@@ -322,12 +351,13 @@ export function MaterialsPage() {
     <div className="space-y-6">
       <PageTitle
         title="Raw Materials & Stock"
-        hint="Circle blanks, PL offcuts, Pharma sheets, and bought parts such as stickers."
+        hint="Circle blanks, PL offcuts, Pharma sheets, parts, and other stock."
         icon={Boxes}
         badge={`${rows.length} Materials`}
         action={
-          can("edit_inventory") ? (
             <div className="flex flex-wrap gap-2">
+            {stockTab === "PART" ? (
+            <TabWrite tab="materials">
             <Dialog open={showBought} onOpenChange={setShowBought}>
               <DialogTrigger asChild>
                 <Button type="button" variant="outline" className="rounded-xl border-gray-200 bg-white font-semibold text-gray-700">
@@ -358,11 +388,16 @@ export function MaterialsPage() {
                   </Field>
                   <DialogFooter>
                     <Button type="button" variant="outline" onClick={() => setShowBought(false)}>Cancel</Button>
+                    <TabWrite tab="materials">
                     <Button type="submit" disabled={busy || !boughtName.trim()}>Save</Button>
+                    </TabWrite>
                   </DialogFooter>
                 </form>
               </DialogContent>
             </Dialog>
+            </TabWrite>
+            ) : null}
+            <TabWrite tab="materials">
             <Dialog open={showCreate} onOpenChange={setShowCreate}>
               <DialogTrigger asChild>
                 <Button
@@ -370,7 +405,7 @@ export function MaterialsPage() {
                   className="rounded-xl bg-green-600 font-semibold text-white shadow-sm shadow-green-600/20 hover:bg-green-700 transition-all"
                 >
                   <PlusCircle className="mr-1.5 size-4" />
-                  Add Raw Material
+                  {addLabel}
                 </Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-2xl border-gray-200 bg-white">
@@ -399,11 +434,36 @@ export function MaterialsPage() {
                 />
               </DialogContent>
             </Dialog>
+            </TabWrite>
             </div>
-          ) : null
         }
       />
 
+      <div className="flex flex-wrap gap-2">
+        {([
+          { id: "RAW_MATERIAL" as const, label: "Raw Materials" },
+          { id: "PART" as const, label: "Parts" },
+          { id: "OTHER" as const, label: THIRD_SUB_TAB_LABEL },
+        ]).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={cn(
+              "h-10 rounded-md px-3 text-sm font-medium",
+              stockTab === item.id ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)]",
+            )}
+            onClick={() => {
+              setFamily("all")
+              setSubsOn([])
+              setParams(item.id === "RAW_MATERIAL" ? {} : { class: item.id })
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {stockTab === "RAW_MATERIAL" ? (
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex h-fit flex-wrap gap-2">
           {FAMILY_FILTERS.map((item) => {
@@ -424,32 +484,8 @@ export function MaterialsPage() {
             )
           })}
         </div>
-        <label className="ml-auto flex h-10 w-fit cursor-pointer items-center gap-3 text-sm font-medium text-[var(--ink)]">
-          Bought
-          <span className="relative inline-flex shrink-0">
-            <input
-              type="checkbox"
-              role="switch"
-              aria-label="Bought"
-              className="peer sr-only"
-              checked={boughtOnly}
-              onChange={(event) => setParams(event.target.checked ? { view: "bought" } : {})}
-            />
-            <span
-              className={cn(
-                "h-6 w-11 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--scheme)]",
-                boughtOnly ? "bg-[var(--scheme)]" : "bg-[var(--line-strong)]",
-              )}
-            />
-            <span
-              className={cn(
-                "absolute left-0.5 top-0.5 size-5 rounded-full bg-white transition-transform",
-                boughtOnly && "translate-x-5",
-              )}
-            />
-          </span>
-        </label>
       </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-64">
@@ -522,23 +558,27 @@ export function MaterialsPage() {
                 <TableHead className="text-center font-semibold text-gray-600">Classification</TableHead>
                 <TableHead className="text-center font-semibold text-gray-600">Free / Available</TableHead>
                 {prices ? <TableHead className="text-right font-semibold text-gray-600">Purchase Price</TableHead> : null}
-                {can("edit_inventory") ? <TableHead /> : null}
+                <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
               {stockRows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6 + (prices ? 1 : 0) + (can("edit_inventory") ? 1 : 0)} className="py-8 text-center text-xs text-gray-400">
-                    No raw materials match the query.
+                  <TableCell colSpan={7 + (prices ? 1 : 0)} className="py-8 text-center text-xs text-gray-400">
+                    {emptyCopy}
                   </TableCell>
                 </TableRow>
               ) : (
                 stockRows.map((row) => (
-                  <TableRow key={row.id} className="border-b border-gray-100 hover:bg-gray-50/70 transition-colors">
+                  <TableRow
+                    key={row.id}
+                    className="cursor-pointer border-b border-gray-100 hover:bg-gray-50/70 transition-colors"
+                    onClick={() => setLedgerId(row.id)}
+                  >
                     <TableCell className="font-semibold text-gray-900">
                       <div>
                         <p>
-                          <Link className="hover:text-[var(--scheme)]" to={`/materials/${row.id}`}>
+                          <Link className="hover:text-[var(--scheme)]" to={`/materials/${row.id}`} onClick={(event) => event.stopPropagation()}>
                             {row.name}{row.is_remnant ? " · remnant" : ""}
                           </Link>
                         </p>
@@ -565,7 +605,10 @@ export function MaterialsPage() {
                       <button
                         type="button"
                         className="inline-flex h-10 items-center justify-center gap-2 rounded-md px-2 font-medium"
-                        onClick={() => setUseId(row.id)}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setUseId(row.id)
+                        }}
                       >
                         {inUse(row) ? (
                           <span
@@ -581,14 +624,14 @@ export function MaterialsPage() {
                         {row.purchase_price ? `₹${row.purchase_price}` : "–"}
                       </TableCell>
                     ) : null}
-                    {can("edit_inventory") ? (
-                      <TableCell className="text-right">
-                        <Button type="button" variant="outline" size="sm" className="rounded-xl border-gray-200 text-gray-700 hover:bg-gray-100" onClick={() => openEdit(row)}>
+                    <TableCell className="text-right">
+                        <TabWrite tab="materials">
+                        <Button type="button" variant="outline" size="sm" className="rounded-xl border-gray-200 text-gray-700 hover:bg-gray-100" onClick={(event) => { event.stopPropagation(); openEdit(row) }}>
                           <Pencil className="mr-1 size-3.5" />
                           Edit
                         </Button>
+                        </TabWrite>
                       </TableCell>
-                    ) : null}
                   </TableRow>
                 ))
               )}
@@ -599,6 +642,7 @@ export function MaterialsPage() {
       )}
 
       <MaterialUseDialog materialId={useId} onClose={() => setUseId(null)} />
+      <MaterialLedgerDialog materialId={ledgerId} onClose={() => setLedgerId(null)} />
 
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="sm:max-w-2xl border-gray-200 bg-white">
@@ -624,6 +668,137 @@ export function MaterialsPage() {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+function MaterialLedgerDialog({ materialId, onClose }: { materialId: string | null; onClose: () => void }) {
+  const [ledger, setLedger] = useState<MaterialLedger | null>(null)
+  const [error, setError] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [query, setQuery] = useState("")
+  const [location, setLocation] = useState("all")
+  const [offset, setOffset] = useState(0)
+
+  async function load(nextOffset: number, append: boolean) {
+    if (!materialId) return
+    setLoading(true)
+    setError("")
+    try {
+      const page = await api<MaterialLedger>(`/api/raw-materials/${materialId}/ledger?limit=50&offset=${nextOffset}`)
+      setLedger((current) =>
+        append && current
+          ? { ...page, entries: [...current.entries, ...page.entries] }
+          : page,
+      )
+      setOffset(nextOffset)
+    } catch (caught) {
+      setError(errorMessage(caught))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    setLedger(null)
+    setQuery("")
+    setLocation("all")
+    setOffset(0)
+    if (!materialId) return
+    void load(0, false)
+  }, [materialId])
+
+  const locations = ledger?.stock_by_location.map((row) => row.location_name) ?? []
+  const visible = (ledger?.entries ?? []).filter((entry) => {
+    if (location !== "all" && entry.location_name !== location) return false
+    const haystack = `${entry.source_type} ${entry.reference_no} ${entry.notes ?? ""}`.toLowerCase()
+    return haystack.includes(query.trim().toLowerCase())
+  })
+
+  return (
+    <Dialog open={materialId !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-3xl border-[var(--line)] bg-[var(--surface)]">
+        <DialogHeader>
+          <DialogTitle className="text-lg font-medium text-[var(--ink)]">
+            {ledger ? `${ledger.item.name} ledger` : "Stock ledger"}
+          </DialogTitle>
+        </DialogHeader>
+        {error ? <Notice variant="error">{error}</Notice> : null}
+        {ledger ? (
+          <div className="grid gap-4">
+            <p className="text-sm text-[var(--ink-muted)]">
+              {ledger.item.category} · {ledger.item.unit} · on hand {ledger.total_stock}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {ledger.stock_by_location.map((row) => (
+                <span key={row.location_name} className="rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-3 py-1.5 text-xs text-[var(--ink)]">
+                  {row.location_name}: {row.quantity}
+                </span>
+              ))}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm">
+                <span className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Search</span>
+                <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Reference or note" />
+              </label>
+              <label className="grid gap-1.5 text-sm">
+                <span className="text-[11px] font-medium tracking-[0.4px] text-[var(--ink-soft)]">Location</span>
+                <select
+                  className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)]"
+                  value={location}
+                  onChange={(event) => setLocation(event.target.value)}
+                >
+                  <option value="all">All locations</option>
+                  {locations.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-[var(--line)]">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Reference</TableHead>
+                    <TableHead>Location</TableHead>
+                    <TableHead className="text-right">In</TableHead>
+                    <TableHead className="text-right">Out</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visible.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="py-8 text-center text-sm text-[var(--ink-soft)]">
+                        No ledger entries for this item yet.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    visible.map((entry, index) => (
+                      <TableRow key={`${entry.date}-${entry.reference_no}-${index}`}>
+                        <TableCell>{new Date(entry.date).toLocaleString("en-IN")}</TableCell>
+                        <TableCell>{entry.source_type}</TableCell>
+                        <TableCell className="font-mono text-xs">{entry.reference_no}</TableCell>
+                        <TableCell>{entry.location_name}</TableCell>
+                        <TableCell className="text-right">{entry.qty_in}</TableCell>
+                        <TableCell className="text-right">{entry.qty_out}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+            {ledger.entries.length < ledger.total_entries ? (
+              <Button type="button" variant="outline" disabled={loading} onClick={() => void load(offset + 50, true)}>
+                Load more
+              </Button>
+            ) : null}
+          </div>
+        ) : loading ? (
+          <PageLoading label="Loading ledger" variant="table" cols={6} count={4} />
+        ) : null}
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -690,6 +865,7 @@ function MaterialForm({
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <div className="flex gap-2">
             <Input value={typeName} placeholder="New type" onChange={(event) => setTypeName(event.target.value)} />
+            <TabWrite tab="materials">
             <Button
               type="button"
               variant="outline"
@@ -700,9 +876,11 @@ function MaterialForm({
             >
               Add type
             </Button>
+            </TabWrite>
           </div>
           <div className="flex gap-2">
             <Input value={childName} placeholder="Subcategory" onChange={(event) => setChildName(event.target.value)} />
+            <TabWrite tab="materials">
             <Button
               type="button"
               variant="outline"
@@ -713,6 +891,7 @@ function MaterialForm({
             >
               Add subcategory
             </Button>
+            </TabWrite>
           </div>
         </div>
       </Field>
@@ -823,6 +1002,7 @@ function MaterialForm({
         <Button type="button" variant="outline" className="rounded-xl border-gray-200 text-gray-700 hover:bg-gray-50" onClick={onCancel}>
           Cancel
         </Button>
+        <TabWrite tab="materials">
         <Button
           type="submit"
           disabled={busy}
@@ -830,6 +1010,7 @@ function MaterialForm({
         >
           {submitLabel}
         </Button>
+        </TabWrite>
       </DialogFooter>
     </form>
   )

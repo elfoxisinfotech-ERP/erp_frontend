@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 
 import { CustomerFields, customerPayload, emptyCustomer } from "@/components/CustomerFields"
+import { TabWrite } from "@/components/TabWrite"
 import { PageLoading } from "@/components/PlantLoader"
 import { Notice, PageTitle } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
@@ -151,6 +152,7 @@ export function CustomersPage() {
         badge={`${rows.length} Clients`}
         action={
           <Dialog open={showCreate} onOpenChange={(open) => (open ? setShowCreate(true) : closeForm())}>
+            <TabWrite tab="customers">
             <Button
               type="button"
               className="rounded-xl bg-green-600 hover:bg-green-700 font-semibold text-white shadow-xs transition-all active:scale-[0.98]"
@@ -159,6 +161,7 @@ export function CustomersPage() {
               <PlusCircle className="mr-1.5 size-4" />
               Add New Customer
             </Button>
+            </TabWrite>
             <DialogContent className="sm:max-w-2xl bg-white border-gray-200/90 shadow-xl">
               <DialogHeader>
                 <div className="flex items-center gap-2.5">
@@ -181,12 +184,14 @@ export function CustomersPage() {
                   >
                     Cancel
                   </Button>
+                  <TabWrite tab="customers">
                   <Button
                     type="submit"
                     className="rounded-xl bg-green-600 hover:bg-green-700 font-semibold text-white shadow-xs"
                   >
                     {editing ? "Save changes" : "Save Customer Account"}
                   </Button>
+                  </TabWrite>
                 </DialogFooter>
               </form>
             </DialogContent>
@@ -276,6 +281,7 @@ export function CustomersPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1.5">
+                        <TabWrite tab="customers">
                         <Button
                           type="button"
                           variant="outline"
@@ -286,6 +292,8 @@ export function CustomersPage() {
                           <Pencil className="mr-1 size-3.5" />
                           Edit
                         </Button>
+                        </TabWrite>
+                        <TabWrite tab="customers">
                         <Button
                           type="button"
                           variant="outline"
@@ -296,6 +304,7 @@ export function CustomersPage() {
                           <Trash2 className="mr-1 size-3.5" />
                           Delete
                         </Button>
+                        </TabWrite>
                       </div>
                     </TableCell>
                   </TableRow>

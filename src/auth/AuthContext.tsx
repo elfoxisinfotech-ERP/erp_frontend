@@ -10,6 +10,7 @@ import {
 import { api, type UserProfile } from "@/lib/api"
 import { demoUser, isDemo } from "@/lib/demo"
 import { roleCan } from "@/lib/access"
+import { canEditTab, canViewTab, type TabKey } from "@/lib/tabPermissions"
 
 type AuthState = {
   user: UserProfile | null
@@ -17,6 +18,9 @@ type AuthState = {
   setUser: (user: UserProfile | null) => void
   canAccessAdmin: boolean
   can: (capability: string) => boolean
+  canViewTab: (tab: TabKey) => boolean
+  canEditTab: (tab: TabKey) => boolean
+  refreshUser: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -47,13 +51,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  async function refreshUser() {
+    if (isDemo()) {
+      setUser(demoUser())
+      return
+    }
+    const profile = await api<UserProfile>("/api/users/me")
+    setUser(profile)
+  }
+
   const value = useMemo<AuthState>(
     () => ({
       user,
       ready,
       setUser,
-      canAccessAdmin: user?.role_name === "admin" || user?.role_name === "super_admin",
+      canAccessAdmin: canViewTab(user, "users"),
       can: (capability: string) => roleCan(user?.role_name, capability),
+      canViewTab: (tab: TabKey) => canViewTab(user, tab),
+      canEditTab: (tab: TabKey) => canEditTab(user, tab),
+      refreshUser,
     }),
     [user, ready],
   )

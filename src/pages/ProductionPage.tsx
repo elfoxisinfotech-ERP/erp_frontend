@@ -16,6 +16,7 @@ import {
 } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { TabWrite } from "@/components/TabWrite"
 import { StageDesk } from "@/components/StageDesk"
 import { MultiWorkerPicker } from "@/components/WorkerPicker"
 import { DepartmentCard } from "@/components/floor/DepartmentCard"
@@ -308,7 +309,7 @@ function WorkflowCurve({ stages }: { stages: Stage[] }) {
 }
 
 export function ProductionPage() {
-  const { can, user } = useAuth()
+  const { user, canEditTab } = useAuth()
   const [jobs, setJobs] = useState<Job[]>(
     () => peek<Page<Job>>("/api/production-jobs/?page=1&page_size=50")?.items ?? [],
   )
@@ -379,7 +380,7 @@ export function ProductionPage() {
     const [jobPage, productPage, staff] = await Promise.all([
       api<Page<Job>>("/api/production-jobs/?page=1&page_size=50"),
       api<Page<Product>>("/api/products?page=1&page_size=100&brief=true"),
-      can("edit_inventory") ? api<Person[]>("/api/users/options") : Promise.resolve([] as Person[]),
+      canEditTab("production") ? api<Person[]>("/api/users/options") : Promise.resolve([] as Person[]),
     ])
     setJobs(jobPage.items)
     const options = productPage.items.map((item) => ({ id: item.id, label: item.product_name }))
@@ -806,10 +807,12 @@ export function ProductionPage() {
         ] : undefined}
         action={
           <div className="flex flex-wrap gap-3">
+            <TabWrite tab="production">
             <Button type="button" variant="outline" className="h-11 rounded-md px-4" onClick={() => { setEditingEntry(null); setEntryOpen(true) }}>
               Log entry
             </Button>
-          {can("edit_inventory") ? (
+            </TabWrite>
+            <TabWrite tab="production">
             <Dialog open={showCreate} onOpenChange={setShowCreate}>
               <DialogTrigger asChild>
                 <Button
@@ -899,6 +902,7 @@ export function ProductionPage() {
                     >
                       Cancel
                     </Button>
+                    <TabWrite tab="production">
                     <Button
                       type="submit"
                       disabled={held || busy}
@@ -906,11 +910,12 @@ export function ProductionPage() {
                     >
                       Confirm & Launch Job
                     </Button>
+                    </TabWrite>
                   </DialogFooter>
                 </form>
               </DialogContent>
             </Dialog>
-          ) : null}
+            </TabWrite>
           </div>
         }
       />
@@ -1167,7 +1172,8 @@ export function ProductionPage() {
                           <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--scheme)]/30 bg-[var(--scheme-soft)] px-2 py-1 text-[11px] font-medium text-[var(--scheme)]">
                             Loading…
                           </span>
-                        ) : user?.role_name === "super_admin" && job.status !== "completed" && job.status !== "cancelled" ? (
+                        ) : job.status !== "completed" && job.status !== "cancelled" ? (
+                          <TabWrite tab="production">
                           <button
                             type="button"
                             className="inline-grid size-9 place-items-center rounded-md border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
@@ -1176,6 +1182,7 @@ export function ProductionPage() {
                           >
                             <Pencil className="size-3.5" />
                           </button>
+                          </TabWrite>
                         ) : null}
                         </td>
                       </tr>
@@ -1237,7 +1244,8 @@ export function ProductionPage() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                {user?.role_name === "super_admin" && selected.status !== "completed" && selected.status !== "cancelled" ? (
+                {selected.status !== "completed" && selected.status !== "cancelled" ? (
+                  <TabWrite tab="production">
                   <button
                     type="button"
                     className="grid size-9 place-items-center rounded-md border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
@@ -1246,6 +1254,7 @@ export function ProductionPage() {
                   >
                     <Pencil className="size-3.5" />
                   </button>
+                  </TabWrite>
                 ) : null}
                 <button
                   type="button"
@@ -1303,8 +1312,7 @@ export function ProductionPage() {
                     <p className="mt-2.5 text-xs font-medium text-amber-300">Waiting for approval</p>
                   ) : null}
                   {selected.stages.some((stage) => stageDone(stage.status)) &&
-                  (selected.status === "in_progress" || selected.status === "awaiting_approval") &&
-                  (can("edit_inventory") || can("approve_jobs") || selected.stages.some((stage) => stage.assigned_user_id === user?.id)) ? (
+                  (selected.status === "in_progress" || selected.status === "awaiting_approval") ? (
                     <form
                       className="mt-4 space-y-2 border-t border-[var(--line)] pt-3"
                       onSubmit={(event) => {
@@ -1320,10 +1328,12 @@ export function ProductionPage() {
                         placeholder="Why step back?"
                         onChange={(event) => setRevertNote(event.target.value)}
                       />
+                      <TabWrite tab="production">
                       <Button type="submit" disabled={held || busy || revertNote.trim().length < 3} variant="outline" size="sm" className="h-8 w-full rounded-lg text-xs">
                         <Undo2 className="mr-1 size-3.5" />
                         Step back stage
                       </Button>
+                      </TabWrite>
                     </form>
                   ) : null}
                 </div>
@@ -1344,7 +1354,7 @@ export function ProductionPage() {
                             {input.item_name}
                             {input.kind === "sheet" && Number(input.taken_quantity || 0) > 0 ? ` · taken ${input.taken_quantity}, held ${input.held_quantity ?? "0"}` : ""}
                           </span>
-                          {can("approve_jobs") && (selected.status === "in_progress" || selected.status === "awaiting_approval") ? (
+                          {(selected.status === "in_progress" || selected.status === "awaiting_approval") ? (
                             <label className="flex items-center gap-1.5 text-[var(--ink-soft)]">
                               Plan
                               <Input
@@ -1366,8 +1376,7 @@ export function ProductionPage() {
                       ))
                     )}
                   </div>
-                  {can("approve_jobs") &&
-                  selected.inputs.length > 0 &&
+                  {selected.inputs.length > 0 &&
                   (selected.status === "in_progress" || selected.status === "awaiting_approval") ? (
                     <form
                       className="mt-3 flex gap-2 border-t border-[var(--line)] pt-3"
@@ -1390,9 +1399,11 @@ export function ProductionPage() {
                         placeholder="Reason for change"
                         onChange={(event) => setPlanNote(event.target.value)}
                       />
+                      <TabWrite tab="production">
                       <Button type="submit" disabled={held || busy || planNote.trim().length < 3} size="sm" variant="outline" className="h-8 shrink-0 rounded-lg text-xs">
                         Update
                       </Button>
+                      </TabWrite>
                     </form>
                   ) : null}
                 </div>
@@ -1485,8 +1496,7 @@ export function ProductionPage() {
                           ))}
                         </ul>
                       )}
-                      {(selected.status === "in_progress" || selected.status === "awaiting_approval") &&
-                      (can("edit_inventory") || can("approve_jobs") || selected.stages.some((stage) => stage.assigned_user_id === user?.id)) ? (
+                      {(selected.status === "in_progress" || selected.status === "awaiting_approval") ? (
                         <form
                           className="grid grid-cols-2 gap-2 border-t border-[var(--line)] pt-3"
                           onSubmit={(event) => {
@@ -1526,6 +1536,7 @@ export function ProductionPage() {
                             value={variance.note}
                             onChange={(event) => setVariance({ ...variance, note: event.target.value })}
                           />
+                          <TabWrite tab="production">
                           <Button
                             type="submit"
                             disabled={held || busy || variance.note.trim().length < 3 || !variance.item_name.trim() || !variance.quantity}
@@ -1534,6 +1545,7 @@ export function ProductionPage() {
                           >
                             Log variance
                           </Button>
+                          </TabWrite>
                         </form>
                       ) : null}
                     </div>
@@ -1550,7 +1562,7 @@ export function ProductionPage() {
                       <h3 className="mt-0.5 text-base font-semibold text-[var(--ink)]">{currentStage(selected)}</h3>
                     </div>
 
-                    {active && (active.assigned_user_id === user?.id || can("edit_inventory")) ? (
+                    {active ? (
                       <div className="flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-1">
                         <button
                           type="button"
@@ -1582,6 +1594,7 @@ export function ProductionPage() {
                         <p className="text-sm font-semibold text-[var(--ink)]">Ready to begin production</p>
                         <p className="text-xs text-[var(--ink-muted)]">Hold required materials and open the first stage.</p>
                       </div>
+                      <TabWrite tab="production">
                       <ConfirmButton
                         type="button"
                         confirmed={actionPulse.confirmed && pulseTarget === "start"}
@@ -1592,12 +1605,14 @@ export function ProductionPage() {
                         <Factory className="mr-1.5 size-4" />
                         Start Production & Hold Stock
                       </ConfirmButton>
+                      </TabWrite>
                     </div>
                   ) : null}
 
-                  {active && (active.assigned_user_id === user?.id || can("edit_inventory")) ? (
+                  {active ? (
                     stageMode === "desk" && active.operation_id && (selected.status === "pending" || selected.status === "in_progress") ? (
                       <StageDesk
+                        tab="production"
                         jobId={selected.id}
                         jobStatus={selected.status}
                         quantity={active.finish_quantity || selected.quantity}
@@ -1641,6 +1656,7 @@ export function ProductionPage() {
                         </div>
                         {active.operation_name?.toLowerCase() === "polishing" ? (
                           <div className="flex flex-wrap gap-3 pt-1">
+                            <TabWrite tab="production">
                             <ConfirmButton
                               type="button"
                               confirmed={actionPulse.confirmed && pulseTarget === "complete"}
@@ -1651,6 +1667,8 @@ export function ProductionPage() {
                             >
                               Finish Dry Polish
                             </ConfirmButton>
+                            </TabWrite>
+                            <TabWrite tab="production">
                             <ConfirmButton
                               type="button"
                               variant="outline"
@@ -1662,8 +1680,10 @@ export function ProductionPage() {
                             >
                               Finish Wet Polish
                             </ConfirmButton>
+                            </TabWrite>
                           </div>
                         ) : (
+                          <TabWrite tab="production">
                           <ConfirmButton
                             type="button"
                             confirmed={actionPulse.confirmed && pulseTarget === "complete"}
@@ -1675,12 +1695,13 @@ export function ProductionPage() {
                             <CheckCircle2 className="mr-1.5 size-4" />
                             Mark Stage Complete
                           </ConfirmButton>
+                          </TabWrite>
                         )}
                       </div>
                     )
                   ) : null}
 
-                  {selected.status === "awaiting_approval" && can("approve_jobs") ? (
+                  {selected.status === "awaiting_approval" ? (
                     <div className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-4 text-xs text-[var(--ink-muted)]">
                       <p>
                         Good recorded <strong className="text-[var(--ink)]">{selected.good_quantity ?? "0"}</strong> · scrap <strong className="text-[var(--ink)]">{selected.scrap_quantity ?? "0"}</strong>
@@ -1708,10 +1729,12 @@ export function ProductionPage() {
                           Pieces produced
                           <Input name="produced" type="number" min="0" step="any" required defaultValue={String(Number(selected.quantity))} className="h-11 w-32" />
                         </label>
+                        <TabWrite tab="production">
                         <ConfirmButton type="submit" confirmed={actionPulse.confirmed && pulseTarget === "approve"} confirmedLabel="Approved" className="h-11">
                           <CheckCircle2 className="mr-1.5 size-4" />
                           Approve Finished Output
                         </ConfirmButton>
+                        </TabWrite>
                       </form>
                     </div>
                   ) : null}
@@ -1723,11 +1746,11 @@ export function ProductionPage() {
                   ) : null}
 
                   {/* Collapsible Cancel Job Section */}
-                  {(can("approve_jobs") || can("edit_inventory")) &&
-                  selected.status !== "completed" &&
+                  {selected.status !== "completed" &&
                   selected.status !== "cancelled" ? (
                     <div className="border-t border-[var(--line)] pt-3">
                       {!showCancel ? (
+                        <TabWrite tab="production">
                         <button
                           type="button"
                           className="text-xs font-medium text-[var(--ink-soft)] hover:text-[var(--money-down)]"
@@ -1735,6 +1758,7 @@ export function ProductionPage() {
                         >
                           Need to cancel this job?
                         </button>
+                        </TabWrite>
                       ) : (
                         <form
                           className="flex flex-wrap items-center gap-3"
@@ -1749,10 +1773,12 @@ export function ProductionPage() {
                             placeholder="Reason for job cancellation..."
                             onChange={(event) => setCancelReason(event.target.value)}
                           />
+                          <TabWrite tab="production">
                           <Button type="submit" disabled={held || busy} variant="destructive" className="h-10 shrink-0 px-4">
                             <XCircle className="mr-1.5 size-3.5" />
                             Confirm Cancel
                           </Button>
+                          </TabWrite>
                           <Button type="button" variant="outline" className="h-10 px-4" onClick={() => setShowCancel(false)}>
                             Keep
                           </Button>
@@ -1849,7 +1875,9 @@ export function ProductionPage() {
               </Field>
               <DialogFooter className="gap-3 sm:col-span-2">
                 <Button type="button" variant="outline" className="h-10" onClick={() => setEditJob(null)}>Cancel</Button>
+                <TabWrite tab="production">
                 <Button type="submit" disabled={held} className="h-10">Save job</Button>
+                </TabWrite>
               </DialogFooter>
             </form>
           </DialogContent>

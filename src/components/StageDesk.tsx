@@ -2,10 +2,12 @@ import { useEffect, useState } from "react"
 import { ChevronDown, Lock, Unlock } from "lucide-react"
 
 import { WorkerPicker, type WorkerChoice } from "@/components/WorkerPicker"
+import { TabWrite } from "@/components/TabWrite"
 import { AccordionReveal, BlurIconSwap, ConfirmButton } from "@/components/ui/motion"
 import { useConfirmPulse } from "@/lib/confirm-pulse"
 import { Input } from "@/components/ui/input"
 import { api } from "@/lib/api"
+import type { TabKey } from "@/lib/tabPermissions"
 import { cn } from "@/lib/utils"
 
 const PROBLEM_REASONS = [
@@ -71,6 +73,7 @@ const selectClass =
   "h-10 w-full rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-3 text-sm text-[var(--ink)] outline-none focus:border-[var(--scheme)]"
 
 export function StageDesk({
+  tab,
   jobId,
   jobStatus,
   quantity,
@@ -82,6 +85,7 @@ export function StageDesk({
   busy,
   post,
 }: {
+  tab: TabKey
   jobId: string
   jobStatus: string
   quantity: string
@@ -217,6 +221,7 @@ export function StageDesk({
             {stage.problem_machine_name ? ` — ${stage.problem_machine_name}` : ""}
             {stage.problem_note ? ` — ${stage.problem_note}` : ""}
           </p>
+          <TabWrite tab={tab}>
           <ConfirmButton
             type="button"
             variant="outline"
@@ -228,6 +233,7 @@ export function StageDesk({
           >
             Clear problem
           </ConfirmButton>
+          </TabWrite>
         </div>
       ) : null}
 
@@ -246,6 +252,7 @@ export function StageDesk({
         </div>
         <WorkerPicker operationId={stage.operation_id} value={choice} onChange={(next) => setChoice(next)} />
         <div className="pt-1">
+          <TabWrite tab={tab}>
           <ConfirmButton
             type="button"
             variant={open ? "outline" : "default"}
@@ -257,6 +264,7 @@ export function StageDesk({
           >
             {open ? "Assign Worker & Restart" : "Start Stage & Hold Stock"}
           </ConfirmButton>
+          </TabWrite>
         </div>
       </div>
 
@@ -348,6 +356,7 @@ export function StageDesk({
             ) : null}
 
             <div className="pt-1">
+              <TabWrite tab={tab}>
               <ConfirmButton
                 type="button"
                 confirmed={confirmPulse.confirmed && lastPulse === "complete"}
@@ -379,6 +388,7 @@ export function StageDesk({
               >
                 Complete Output
               </ConfirmButton>
+              </TabWrite>
             </div>
           </div>
 
@@ -415,6 +425,7 @@ export function StageDesk({
                       <option key={reason} value={reason}>{reason}</option>
                     ))}
                   </select>
+                  <TabWrite tab={tab}>
                   <ConfirmButton
                     type="button"
                     variant="outline"
@@ -426,6 +437,7 @@ export function StageDesk({
                   >
                     Record Scrap
                   </ConfirmButton>
+                  </TabWrite>
                 </div>
 
                 <div className="space-y-3">
@@ -446,6 +458,7 @@ export function StageDesk({
                     </select>
                   ) : null}
                   <Input className="h-10" placeholder="Optional note" value={problemNote} onChange={(event) => setProblemNote(event.target.value)} />
+                  <TabWrite tab={tab}>
                   <ConfirmButton
                     type="button"
                     variant="outline"
@@ -463,6 +476,7 @@ export function StageDesk({
                   >
                     Log Problem
                   </ConfirmButton>
+                  </TabWrite>
                 </div>
               </div>
             </AccordionReveal>
@@ -504,6 +518,7 @@ export function StageDesk({
                     <Input type="number" min="0" step="any" className="h-10" placeholder="Pieces leaving" value={sendQty} onChange={(event) => setSendQty(event.target.value)} />
                     <Input type="number" min="0" step="any" className="h-10" placeholder="Kilograms leaving" value={sendKg} onChange={(event) => setSendKg(event.target.value)} />
                     <Input type="date" className="h-10" value={sentOn} onChange={(event) => setSentOn(event.target.value)} />
+                    <TabWrite tab={tab}>
                     <ConfirmButton
                       type="button"
                       variant="outline"
@@ -522,6 +537,7 @@ export function StageDesk({
                     >
                       Send out
                     </ConfirmButton>
+                    </TabWrite>
                   </div>
                   {(stage.sends ?? []).length > 0 ? (
                     <ul className="space-y-1 text-[11px] text-[var(--ink-soft)]">
@@ -550,6 +566,7 @@ export function StageDesk({
                     <Input type="number" min="0" step="any" className="h-10" placeholder="Good pieces" value={backGood} onChange={(event) => setBackGood(event.target.value)} />
                     <Input type="number" min="0" step="any" className="h-10" placeholder="Rejected pieces" value={backRejected} onChange={(event) => setBackRejected(event.target.value)} />
                     <Input type="number" min="0" step="any" className="h-10" placeholder="Kilograms back" value={backKg} onChange={(event) => setBackKg(event.target.value)} />
+                    <TabWrite tab={tab}>
                     <ConfirmButton
                       type="button"
                       variant="outline"
@@ -568,6 +585,7 @@ export function StageDesk({
                     >
                       Came back
                     </ConfirmButton>
+                    </TabWrite>
                   </div>
                 </div>
               </AccordionReveal>

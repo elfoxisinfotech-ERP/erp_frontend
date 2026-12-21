@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react"
 import { Mail, Pencil, Phone, PlusCircle, Truck } from "lucide-react"
 
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
+import { TabWrite } from "@/components/TabWrite"
 import { Field, Notice, PageTitle } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
 import {
@@ -257,6 +258,7 @@ export function SuppliersPage() {
         badge={`${rows.length} Vendors`}
         action={
           <Dialog open={showForm} onOpenChange={setShowForm}>
+            <TabWrite tab="suppliers">
             <DialogTrigger asChild>
               <Button
                 type="button"
@@ -267,6 +269,7 @@ export function SuppliersPage() {
                 Register Supplier
               </Button>
             </DialogTrigger>
+            </TabWrite>
             <DialogContent className="sm:max-w-3xl bg-white border-gray-200/90 shadow-xl">
               <FormBusy show={busy} />
               <DialogHeader>
@@ -347,9 +350,11 @@ export function SuppliersPage() {
                             ))}
                           </select>
                         </Field>
+                        <TabWrite tab="suppliers">
                         <Button type="button" className="rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold sm:col-span-2" disabled={busy} onClick={() => void addMaterial()}>
                           Save raw material and select it
                         </Button>
+                        </TabWrite>
                       </div>
                     ) : null}
                   </div>
@@ -388,9 +393,11 @@ export function SuppliersPage() {
                             ))}
                           </select>
                         </Field>
+                        <TabWrite tab="suppliers">
                         <Button type="button" className="rounded-xl bg-green-600 hover:bg-green-700 text-white font-semibold sm:col-span-2" disabled={busy} onClick={() => void addProduct()}>
                           Save product and select it
                         </Button>
+                        </TabWrite>
                       </div>
                     ) : null}
                   </div>
@@ -408,6 +415,7 @@ export function SuppliersPage() {
                   <Button type="button" variant="outline" className="border-gray-200 text-gray-700 hover:bg-gray-50" onClick={() => setShowForm(false)}>
                     Cancel
                   </Button>
+                  <TabWrite tab="suppliers">
                   <Button
                     type="submit"
                     disabled={busy}
@@ -415,6 +423,7 @@ export function SuppliersPage() {
                   >
                     Save Supplier
                   </Button>
+                  </TabWrite>
                 </DialogFooter>
               </form>
             </DialogContent>
@@ -481,10 +490,12 @@ export function SuppliersPage() {
                       {row.gst_number ? <p className="mt-1 font-mono text-green-700 font-medium">{row.gst_number}</p> : null}
                     </TableCell>
                     <TableCell className="text-right">
+                      <TabWrite tab="suppliers">
                       <Button type="button" variant="outline" size="sm" className="rounded-xl border-gray-200 text-gray-700 hover:bg-gray-50" onClick={() => openEdit(row)}>
                         <Pencil className="mr-1 size-3.5" />
                         Edit
                       </Button>
+                      </TabWrite>
                     </TableCell>
                   </TableRow>
                 ))

@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react"
 
 import type { FloorEntry } from "@/components/floor/format"
 import { istToday } from "@/components/floor/dates"
+import { TabWrite } from "@/components/TabWrite"
 import { FormBusy } from "@/components/PlantLoader"
 import { Field } from "@/components/plant-ui"
 import { Button } from "@/components/ui/button"
@@ -267,10 +268,14 @@ export function FloorEntryDialog({
           {error ? <p className="text-xs text-[var(--money-down)]">{error}</p> : null}
           <DialogFooter className="gap-3">
             {initial && !initial.from_job ? (
+              <TabWrite tab="production">
               <Button type="button" variant="destructive" className="mr-auto h-10" disabled={busy} onClick={() => void remove()}>Delete</Button>
+              </TabWrite>
             ) : null}
             <Button type="button" variant="outline" className="h-10" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <TabWrite tab="production">
             <Button type="submit" disabled={busy || form.worker_ids.length === 0} className="h-10">Save line</Button>
+            </TabWrite>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 
 import { PageLoading } from "@/components/PlantLoader"
+import { TabWrite } from "@/components/TabWrite"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { api, errorMessage, rupees } from "@/lib/api"
@@ -198,6 +199,7 @@ export function FloorPay() {
                 {person.name}
                 <span className="text-xs text-gray-500"> · {departmentLabel(person.operation_name)}</span>
               </span>
+              <TabWrite tab="users">
               <select
                 className="h-9 rounded-lg border border-gray-200 px-2 text-xs"
                 value={dayStatus}
@@ -208,6 +210,7 @@ export function FloorPay() {
                 <option value="half">Half</option>
                 <option value="absent">Absent</option>
               </select>
+              </TabWrite>
             </label>
           )
         })}
@@ -240,6 +243,7 @@ export function FloorPay() {
                 </td>
                 <td className="py-2 pr-3">{person.absent_dates.length ? person.absent_dates.join(", ") : "—"}</td>
                 <td className="py-2 pr-3">
+                  <TabWrite tab="users">
                   <Input
                     type="number"
                     min="0"
@@ -249,6 +253,7 @@ export function FloorPay() {
                     onChange={(event) => setGiven({ ...given, [person.worker_id]: event.target.value })}
                     onBlur={() => void saveGiven(person)}
                   />
+                  </TabWrite>
                 </td>
                 <td className="py-2 font-semibold">{rupee(person.owed)}</td>
               </tr>

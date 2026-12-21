@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate, useOutlet } from "react-router-dom"
 import { Bell, ChevronDown, LogOut, Menu, Moon, PanelLeft, Sun, X } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { AccessNoticeDialog } from "@/components/AccessNoticeDialog"
 import { DemoWatermark } from "@/components/DemoWatermark"
 import { api, prefetch } from "@/lib/api"
 import { isDemo } from "@/lib/demo"
@@ -291,7 +292,7 @@ export function AppShell() {
   }
 
   const name = [user?.first_name, user?.last_name].filter(Boolean).join(" ")
-  const links = NAV.filter((item) => item.show(user?.role_name))
+  const links = NAV.filter((item) => item.show(user))
   const initials = [user?.first_name?.[0], user?.last_name?.[0]].filter(Boolean).join("").toUpperCase() || "U"
 
   // Group links by section for visual structure
@@ -492,6 +493,7 @@ export function AppShell() {
           {/* Right actions */}
           <div className="relative ml-auto flex items-center gap-2.5">
             <div id="header-range" className="flex items-center" />
+            <AccessNoticeDialog />
             {/* Notification bell */}
             <button
               type="button"
