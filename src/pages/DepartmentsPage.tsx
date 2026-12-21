@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom"
 import { Building2, ChevronRight } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { TabWrite } from "@/components/TabWrite"
 import { DateRangeBar } from "@/components/floor/DateRangeBar"
 import { istToday, shiftDate } from "@/components/floor/dates"
 import { amount, totals, type UnitTotal } from "@/components/floor/format"
@@ -284,7 +285,7 @@ export function DepartmentsPage() {
           },
           { label: rows.filter((row) => stageIds.includes(row.operation_id)).map((row) => departmentLabel(row.name)).join("; ") },
         ] : undefined}
-        action={<Button type="button" className="rounded-xl bg-green-600 text-white" onClick={() => openAdd(stageIds.length === 1 ? stageIds[0] : "")}>Add person</Button>}
+        action={<TabWrite tab="departments"><Button type="button" className="rounded-xl bg-green-600 text-white" onClick={() => openAdd(stageIds.length === 1 ? stageIds[0] : "")}>Add person</Button></TabWrite>}
       />
       <div className="flex flex-wrap items-center gap-3">
         <FilterMenu
@@ -393,7 +394,7 @@ export function DepartmentsPage() {
                 <div className="flex items-center gap-2">
                   <span className="size-2.5 rounded-full" style={{ background: color }} />
                   <h2 className="text-sm font-bold tracking-wide text-gray-900">{departmentLabel(department.name)}</h2>
-                  {can("edit_inventory") ? (
+                    <TabWrite tab="departments">
                     <label className="flex items-center gap-1 text-[11px] font-medium text-[var(--ink-soft)]">
                       Scrap %
                       <input
@@ -418,9 +419,7 @@ export function DepartmentsPage() {
                         }}
                       />
                     </label>
-                  ) : (
-                    <span className="text-[11px] text-[var(--ink-soft)]">Scrap {department.default_scrap_percent ?? "5"}%</span>
-                  )}
+                    </TabWrite>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-xs text-gray-500">Made {totals(department.output)} in this range</p>
@@ -478,9 +477,9 @@ export function DepartmentsPage() {
                             </td>
                             <td className="py-1.5 pr-2">{totals(madeBy[worker.id])}</td>
                             <td className="py-1.5 text-right">
-                              <button type="button" className="mr-2 text-gray-600" onClick={() => openEdit(department, worker)}>Edit</button>
-                              <button type="button" className="mr-2 text-gray-600" onClick={() => openMove(worker)}>Move</button>
-                              <button type="button" className="text-rose-700" onClick={() => void removePerson(worker)}>Remove</button>
+                              <TabWrite tab="departments"><button type="button" className="mr-2 text-gray-600" onClick={() => openEdit(department, worker)}>Edit</button></TabWrite>
+                              <TabWrite tab="departments"><button type="button" className="mr-2 text-gray-600" onClick={() => openMove(worker)}>Move</button></TabWrite>
+                              <TabWrite tab="departments"><button type="button" className="text-rose-700" onClick={() => void removePerson(worker)}>Remove</button></TabWrite>
                             </td>
                           </tr>
                         ))}
@@ -532,13 +531,17 @@ export function DepartmentsPage() {
                   {(department.machines ?? []).map((machine) => (
                     <div key={machine.id} className="flex items-center justify-between gap-2 rounded-md border border-gray-100 px-3 py-2">
                       <span><strong>{machine.name}</strong> · {machine.status}{machine.note ? ` · ${machine.note}` : ""}</span>
+                      <TabWrite tab="departments">
                       <Button type="button" size="sm" variant="outline" onClick={() => void toggleMachine(machine)}>{machine.status === "down" ? "Set up" : "Set down"}</Button>
+                      </TabWrite>
                     </div>
                   ))}
                   <form className="flex flex-wrap gap-2" onSubmit={(event) => void addMachine(department.operation_id, event)}>
                     <Input placeholder="Machine name" value={machineName} onChange={(event) => setMachineName(event.target.value)} />
                     <Input placeholder="Note" value={machineNote} onChange={(event) => setMachineNote(event.target.value)} />
+                    <TabWrite tab="departments">
                     <Button type="submit" className="bg-[var(--scheme)] text-white">Add machine</Button>
+                    </TabWrite>
                   </form>
                 </div>
               ) : null}
@@ -612,7 +615,9 @@ export function DepartmentsPage() {
             )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancel</Button>
+              <TabWrite tab="departments">
               <Button type="submit" className="bg-green-600 text-white hover:bg-green-700">Save</Button>
+              </TabWrite>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { Receipt } from "lucide-react"
 
-import { useAuth } from "@/auth/AuthContext"
+import { TabWrite } from "@/components/TabWrite"
 import { PaymentSummary, RecordPayment, type PaymentLine } from "@/components/RecordPayment"
 import { PageLoading } from "@/components/PlantLoader"
 import { DateSort, FilterPanel, Notice, PageTitle } from "@/components/plant-ui"
@@ -127,7 +127,7 @@ function headingFor(label: string, now: Date) {
   return label
 }
 
-function OpenBill({ bill, focused, canPay, onPaid }: { bill: Bill; focused: boolean; canPay: boolean; onPaid: () => Promise<void> }) {
+function OpenBill({ bill, focused, onPaid }: { bill: Bill; focused: boolean; onPaid: () => Promise<void> }) {
   const [preview, setPreview] = useState<string | null>(null)
   return (
     <article id={bill.key} className={`grid items-center gap-6 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-4 md:grid-cols-[minmax(0,1fr)_18rem] ${focused ? "ring-2 ring-[var(--scheme)]" : ""}`}>
@@ -141,9 +141,9 @@ function OpenBill({ bill, focused, canPay, onPaid }: { bill: Bill; focused: bool
           <PaymentSummary total={bill.total} paid={bill.paid} status={bill.status} />
         </div>
       </div>
-      {canPay ? (
+        <TabWrite tab="accountant">
         <RecordPayment due={plain(Math.max(0, bill.total - bill.paid).toFixed(2))} payUrl={bill.payUrl} onPreview={setPreview} onDone={onPaid} />
-      ) : null}
+        </TabWrite>
     </article>
   )
 }
@@ -161,7 +161,6 @@ export function PaymentApprovalPage() {
   const [loading, setLoading] = useState(true)
   const [sort, setSort] = useState("all")
   const [parties, setParties] = useState<string[]>([])
-  const { can, canAccessAdmin } = useAuth()
   const [photoId, setPhotoId] = useState<string | null>(null)
   const [replacingId, setReplacingId] = useState<string | null>(null)
   const [params] = useSearchParams()
@@ -327,7 +326,7 @@ export function PaymentApprovalPage() {
             {open.length === 0 ? (
               <p className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-6 text-center text-sm text-[var(--ink-soft)]">Nothing is waiting for a payment.</p>
             ) : open.map((bill) => (
-              <OpenBill key={bill.key} bill={bill} focused={focus === bill.key} canPay={can("approve_jobs")} onPaid={() => load()} />
+              <OpenBill key={bill.key} bill={bill} focused={focus === bill.key} onPaid={() => load()} />
             ))}
           </section>
           <section className="space-y-3">
@@ -374,7 +373,7 @@ export function PaymentApprovalPage() {
                                 <div className="absolute inset-0 grid place-items-center rounded-xl bg-black/45 text-sm font-medium text-white">Replacing photo…</div>
                               ) : null}
                             </div>
-                            {canAccessAdmin ? (
+                              <TabWrite tab="accountant">
                               <label className={`mt-3 inline-flex h-12 items-center justify-center rounded-full border border-[var(--line)] bg-[var(--surface-2)] px-5 text-sm font-medium text-[var(--ink)] ${replacingId ? "pointer-events-none opacity-60" : "cursor-pointer"}`}>
                                 {replacingId === line.id ? "Replacing photo…" : "Replace photo"}
                                 <input
@@ -389,7 +388,7 @@ export function PaymentApprovalPage() {
                                   }}
                                 />
                               </label>
-                            ) : null}
+                              </TabWrite>
                           </div>
                         ) : null}
                       </div>

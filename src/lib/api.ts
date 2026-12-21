@@ -8,6 +8,12 @@ export type UserProfile = {
   role_id: string
   role_name: string | null
   identity_overridden: boolean
+  tab_permissions?: Record<string, { view: boolean; edit: boolean }> | null
+  effective_tab_permissions?: Record<string, { view: boolean; edit: boolean }> | null
+  access_notice?: {
+    restricted: { tab: string; label: string; lost: "view" | "edit" }[]
+    available: { tab: string; label: string; view: boolean; edit: boolean }[]
+  } | null
 }
 
 export type RoleRecord = {

@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { TabWrite } from "@/components/TabWrite"
 import { CustomerFields, customerPayload, emptyCustomer } from "@/components/CustomerFields"
 import { Link } from "react-router-dom"
 import { PageLoading } from "@/components/PlantLoader"
@@ -26,7 +27,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { canSeePrices, roleCan } from "@/lib/access"
+import { canSeePrices } from "@/lib/access"
 import { api, downloadFile, errorMessage, peek, plain, rupees, type Page } from "@/lib/api"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
@@ -227,7 +228,7 @@ function blankLine(productId = ""): FormLine {
 }
 
 export function SalesPage() {
-  const { user, can } = useAuth()
+  const { user, canEditTab } = useAuth()
   const prices = canSeePrices(user?.role_name)
   const [orders, setOrders] = useState<Order[]>(() => peek<Order[]>("/api/sales/orders") ?? [])
   const [customers, setCustomers] = useState<Option[]>([])
@@ -294,14 +295,13 @@ export function SalesPage() {
 
   async function load() {
     try {
-    const editor = roleCan(user?.role_name, "edit_inventory")
     const [orderRows, customerPage, productPage, userPage, unitPage, categoryPage] = await Promise.all([
       api<Order[]>("/api/sales/orders"),
       api<Page<Customer>>("/api/customers/?page=1&page_size=100"),
       api<Page<Product>>("/api/products?page=1&page_size=200"),
       api<User[]>("/api/users/options"),
       api<Page<{ id: string; name: string; abbreviation?: string | null }>>("/api/measurement-units?page=1&page_size=100"),
-      editor ? api<Page<{ id: string; name: string }>>("/api/product-categories?page=1&page_size=100") : Promise.resolve(null),
+      canEditTab("sales") ? api<Page<{ id: string; name: string }>>("/api/product-categories?page=1&page_size=100") : Promise.resolve(null),
     ])
     setUnitNames(Object.fromEntries(unitPage.items.map((item) => [item.id, item.abbreviation || item.name])))
     setUnits(unitPage.items.map((item) => ({ id: item.id, label: item.abbreviation ? `${item.name} (${item.abbreviation})` : item.name })))
@@ -732,6 +732,7 @@ export function SalesPage() {
         badge={`${orders.length} Orders`}
         action={
           <div className="flex flex-wrap items-center gap-2">
+          <TabWrite tab="sales">
           <Dialog open={showCreate} onOpenChange={setShowCreate}>
             <DialogTrigger asChild>
               <Button
@@ -768,9 +769,11 @@ export function SalesPage() {
                     <div className="mt-3 grid gap-3 rounded-2xl border border-gray-200 p-3 sm:grid-cols-2">
                       <CustomerFields form={clientForm} onChange={setClientForm} />
                       {clientError ? <p className="text-xs text-rose-700 sm:col-span-2">{clientError}</p> : null}
+                      <TabWrite tab="sales">
                       <Button type="button" className="rounded-xl bg-green-600 text-white sm:col-span-2" onClick={() => void createClient()}>
                         Save & Select Client
                       </Button>
+                      </TabWrite>
                     </div>
                   ) : null}
                 </div>
@@ -800,11 +803,12 @@ export function SalesPage() {
                           }
                           required
                         />
-                        {can("edit_inventory") ? (
                           <div className="sm:col-span-2">
+                            <TabWrite tab="sales">
                             <Button type="button" variant="outline" className="h-8 rounded-xl text-xs" onClick={() => setProductKey(productKey === line.key ? null : line.key)}>
                               {productKey === line.key ? "Hide product form" : "+ New product"}
                             </Button>
+                            </TabWrite>
                             {productKey === line.key ? (
                               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                                 <Field label="Product Name" required><Input value={productDraft.product_name} onChange={(event) => setProductDraft({ ...productDraft, product_name: event.target.value })} /></Field>
@@ -833,11 +837,12 @@ export function SalesPage() {
                                 {prices ? <Field label="Sale Price"><Input value={productDraft.sale_price_without_gst} onChange={(event) => setProductDraft({ ...productDraft, sale_price_without_gst: event.target.value })} /></Field> : null}
                                 <Field label="Alert Qty"><Input value={productDraft.alert_quantity} onChange={(event) => setProductDraft({ ...productDraft, alert_quantity: event.target.value })} /></Field>
                                 {productError ? <p className="text-xs text-rose-700 sm:col-span-2">{productError}</p> : null}
+                                <TabWrite tab="sales">
                                 <Button type="button" className="rounded-xl bg-green-600 text-white" onClick={() => void createProduct(line.key)}>Save & Select Product</Button>
+                                </TabWrite>
                               </div>
                             ) : null}
                           </div>
-                        ) : null}
                         <Field label="Quantity" required>
                           <Input
                             type="number"
@@ -977,16 +982,19 @@ export function SalesPage() {
                   <Button type="button" variant="outline" className="border-gray-200 hover:bg-gray-50 text-gray-700" onClick={() => setShowCreate(false)}>
                     Cancel
                   </Button>
+                  <TabWrite tab="sales">
                   <Button
                     type="submit"
                     className="rounded-xl bg-green-600 hover:bg-green-700 font-semibold text-white shadow-xs"
                   >
                     Confirm & Reserve Stock
                   </Button>
+                  </TabWrite>
                 </DialogFooter>
               </form>
             </DialogContent>
           </Dialog>
+          </TabWrite>
           </div>
         }
       />
@@ -1142,6 +1150,7 @@ export function SalesPage() {
                       </Button>
                     ) : null}
                     {order.invoice_has_pdf && order.invoice_id ? (
+                      <TabWrite tab="sales">
                       <Button
                         type="button"
                         size="sm"
@@ -1151,6 +1160,7 @@ export function SalesPage() {
                       >
                         Send on WhatsApp
                       </Button>
+                      </TabWrite>
                     ) : null}
                     {order.last_whatsapp_status ? (
                       <span
@@ -1163,6 +1173,7 @@ export function SalesPage() {
                       </span>
                     ) : null}
                     {next ? (
+                      <TabWrite tab="sales">
                       <Button
                         type="button"
                         size="sm"
@@ -1173,8 +1184,10 @@ export function SalesPage() {
                         {current === "in_delivery" ? <CheckCircle2 className="mr-1 size-3.5" /> : current === "process" ? <Truck className="mr-1 size-3.5" /> : <Send className="mr-1 size-3.5" />}
                         {nextLabel}
                       </Button>
+                      </TabWrite>
                     ) : null}
                     {current !== "delivered" && current !== "cancelled" ? (
+                      <TabWrite tab="sales">
                       <Button
                         type="button"
                         variant="outline"
@@ -1186,6 +1199,7 @@ export function SalesPage() {
                       >
                         Cancel
                       </Button>
+                      </TabWrite>
                     ) : null}
                   </div>
                 </div>
@@ -1204,6 +1218,7 @@ export function SalesPage() {
                           Receipt
                         </a>
                       ) : (
+                        <TabWrite tab="sales">
                         <SlipUpload
                           shape="square"
                           label="Receipt"
@@ -1211,6 +1226,7 @@ export function SalesPage() {
                           files={[]}
                           onUploaded={(file) => saveReceipt(order, file.attachment_id)}
                         />
+                        </TabWrite>
                       )}
                     </div>
                   ) : null}
@@ -1300,6 +1316,7 @@ export function SalesPage() {
               </p>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => { setBillFor(null); setDraft(null); setBillReady(null) }}>Close</Button>
+                <TabWrite tab="sales">
                 <Button
                   type="button"
                   className="bg-[var(--scheme)] text-white hover:bg-[var(--scheme-hover)]"
@@ -1312,6 +1329,7 @@ export function SalesPage() {
                 >
                   Send on WhatsApp
                 </Button>
+                </TabWrite>
               </DialogFooter>
             </div>
           ) : draft ? (
@@ -1457,9 +1475,11 @@ export function SalesPage() {
                 <Button type="button" variant="outline" className="border-gray-200 hover:bg-gray-50 text-gray-700" onClick={() => { setBillFor(null); setDraft(null) }}>
                   Cancel
                 </Button>
+                <TabWrite tab="sales">
                 <Button type="submit" className="rounded-xl bg-green-600 font-semibold text-white shadow-xs hover:bg-green-700">
                   {draft.has_pdf ? "Update bill" : "Create bill"}
                 </Button>
+                </TabWrite>
               </DialogFooter>
             </form>
           ) : null}
@@ -1494,6 +1514,7 @@ export function SalesPage() {
             >
               Keep it
             </Button>
+            <TabWrite tab="sales">
             <Button
               type="button"
               className="bg-[var(--scheme)] text-white hover:bg-[var(--scheme-hover)]"
@@ -1502,6 +1523,7 @@ export function SalesPage() {
             >
               {whatsappBusy ? "Sending" : "Send"}
             </Button>
+            </TabWrite>
           </DialogFooter>
         </DialogContent>
       </Dialog>

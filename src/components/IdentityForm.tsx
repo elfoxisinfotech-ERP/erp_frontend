@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react"
+import { useState, type FormEvent, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -18,6 +18,7 @@ type IdentityFormProps = {
   error: string
   showOverride: boolean
   onSubmit: (values: IdentityValues) => Promise<void>
+  saveWrap?: (save: ReactNode) => ReactNode
 }
 
 export function IdentityForm({
@@ -27,11 +28,21 @@ export function IdentityForm({
   error,
   showOverride,
   onSubmit,
+  saveWrap,
 }: IdentityFormProps) {
   const [firstName, setFirstName] = useState(initial.first_name)
   const [lastName, setLastName] = useState(initial.last_name)
   const [email, setEmail] = useState(initial.email)
   const [override, setOverride] = useState(initial.identity_overridden ?? true)
+  const saveButton = (
+    <Button
+      type="submit"
+      disabled={disabled || pending}
+      className="justify-self-start rounded-xl bg-green-600 hover:bg-green-700 font-semibold text-white shadow-xs transition-all active:scale-[0.98]"
+    >
+      {pending ? "Saving..." : "Save Profile"}
+    </Button>
+  )
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -97,13 +108,7 @@ export function IdentityForm({
         </p>
       ) : null}
       {error ? <p className="text-xs font-semibold text-rose-600">{error}</p> : null}
-      <Button
-        type="submit"
-        disabled={disabled || pending}
-        className="justify-self-start rounded-xl bg-green-600 hover:bg-green-700 font-semibold text-white shadow-xs transition-all active:scale-[0.98]"
-      >
-        {pending ? "Saving..." : "Save Profile"}
-      </Button>
+      {saveWrap ? saveWrap(saveButton) : saveButton}
     </form>
   )
 }

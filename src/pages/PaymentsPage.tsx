@@ -79,7 +79,7 @@ export function PaymentsPage() {
         {loading ? <div className="border-t border-[var(--line)] px-5 py-6"><PageLoading variant="table" count={5} cols={8} /></div> : null}
         {!loading && rows.length === 0 ? (
           <p className="border-t border-[var(--line)] px-5 py-8 text-sm text-[var(--ink-soft)]">
-            No payments in this book.
+            No payment entries recorded yet. Entries will appear here once transactions are added on this server.
           </p>
         ) : null}
         {!loading && rows.length > 0 ? (

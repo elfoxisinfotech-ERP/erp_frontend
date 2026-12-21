@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { TabWrite } from "@/components/TabWrite"
 import { SlipUpload, type SlipFile } from "@/components/SlipUpload"
 import { CardListSkeleton, FormBusy } from "@/components/PlantLoader"
 import { Field, FilterPanel, Notice, PageTitle, SearchPill, SearchSelect, StatusBadge } from "@/components/plant-ui"
@@ -106,6 +107,7 @@ function PlateField({ plate, onSave }: { plate: string; onSave: (value: string) 
     void onSave(next)
   }
   return (
+    <TabWrite tab="purchases">
     <label className="grid w-40 gap-1 text-[11px] text-[var(--ink-soft)]">
       Vehicle plate
       <input
@@ -121,6 +123,7 @@ function PlateField({ plate, onSave }: { plate: string; onSave: (value: string) 
         className="h-8 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 font-mono text-xs uppercase text-[var(--ink)]"
       />
     </label>
+    </TabWrite>
   )
 }
 
@@ -203,7 +206,7 @@ function billedRate(line: DraftLine) {
 }
 
 export function PurchasesPage() {
-  const { user, can } = useAuth()
+  const { user, canEditTab } = useAuth()
   const [searchParams] = useSearchParams()
   const prices = canSeePrices(user?.role_name)
   const staff = user?.role_name === "staff"
@@ -260,7 +263,7 @@ export function PurchasesPage() {
     try {
       const orderRows = await api<Order[]>("/api/purchase-orders")
       setOrders(orderRows)
-      if (!can("manage_purchasing")) return
+      if (!canEditTab("purchases")) return
       const [supplierPage, materialPage, productPage, materialCategoryPage, productCategoryPage, unitPage, people] = await Promise.all([
         api<Page<Supplier>>("/api/suppliers?page=1&page_size=500"),
         api<Page<Material>>("/api/raw-materials/?page=1&page_size=500&brief=true"),
@@ -826,7 +829,7 @@ export function PurchasesPage() {
         icon={ShoppingCart}
         badge={`${orders.length} Orders`}
         action={
-          can("manage_purchasing") ? (
+            <TabWrite tab="purchases">
             <Button
               type="button"
               className="rounded-xl bg-green-600 font-semibold text-white shadow-sm shadow-green-600/20 hover:bg-green-700 transition-all"
@@ -835,7 +838,7 @@ export function PurchasesPage() {
               <PlusCircle className="mr-1.5 size-4" />
               Create Purchase Order
             </Button>
-          ) : null
+            </TabWrite>
         }
       />
 
@@ -995,7 +998,8 @@ export function PurchasesPage() {
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-white">
                   <OrderFlow status={purchaseStage(order)} />
-                  {can("manage_purchasing") && !order.stock_received && order.status !== "cancelled" ? (
+                  {!order.stock_received && order.status !== "cancelled" ? (
+                    <TabWrite tab="purchases">
                     <Button
                       type="button"
                       size="sm"
@@ -1005,6 +1009,7 @@ export function PurchasesPage() {
                     >
                       Mark stage done
                     </Button>
+                    </TabWrite>
                   ) : null}
                 </div>
                 {order.status === "in_delivery" && order.receipt_fail_reason ? (
@@ -1016,8 +1021,9 @@ export function PurchasesPage() {
 
                 <div className="flex items-start gap-3 p-4">
                   <div className="flex w-28 shrink-0 flex-col gap-1.5">
-                  {can("manage_purchasing") && !locked ? (
+                  {!locked ? (
                     <>
+                      <TabWrite tab="purchases">
                       <Button
                         type="button"
                         variant="outline"
@@ -1028,6 +1034,8 @@ export function PurchasesPage() {
                         <Pencil className="mr-1 size-3" />
                         Full Edit
                       </Button>
+                      </TabWrite>
+                      <TabWrite tab="purchases">
                       <Button
                         type="button"
                         variant="outline"
@@ -1042,14 +1050,35 @@ export function PurchasesPage() {
                         <XCircle className="mr-1 size-3" />
                         Cancel
                       </Button>
+                      </TabWrite>
                     </>
                   ) : null}
                   {(() => {
                     const receipts = (order.attachments ?? []).filter((file) => file.kind === "supplier_invoice" || file.kind === "received_slip")
                     const needsReceipt = !order.stock_received && order.status !== "cancelled" && receipts.length === 0
+                    const preview = receipts.find((file) => file.content_type.startsWith("image/")) ?? receipts[0]
                     return (
                       <>
-                        <SlipUpload shape="square" label="Receipt" files={receipts} onUploaded={(file) => linkFile(order, file, "supplier_invoice")} required={needsReceipt} />
+                        {preview ? (
+                          <a
+                            href={`/api/attachments/${preview.attachment_id}/file`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="grid size-28 place-items-center overflow-hidden rounded-md border border-[var(--line)] bg-[var(--surface)] text-center text-[11px] font-medium text-[var(--ink)]"
+                          >
+                            {preview.content_type.startsWith("image/") ? (
+                              <img src={`/api/attachments/${preview.attachment_id}/file`} alt={preview.filename} className="size-full object-cover" />
+                            ) : (
+                              <span className="px-2">
+                                <FileText className="mx-auto size-4" />
+                                <span className="mt-1 block truncate">{preview.filename}</span>
+                              </span>
+                            )}
+                          </a>
+                        ) : null}
+                        <TabWrite tab="purchases">
+                        <SlipUpload shape="square" label={preview ? "Replace" : "Receipt"} files={preview ? [] : receipts} onUploaded={(file) => linkFile(order, file, "supplier_invoice")} required={needsReceipt} />
+                        </TabWrite>
                         {receiptNotice?.id === order.id ? <Notice variant="error">{receiptNotice.message}</Notice> : null}
                       </>
                     )
@@ -1113,7 +1142,7 @@ export function PurchasesPage() {
                   </div>
 
                   <div className="flex flex-wrap items-start gap-3 text-xs">
-                    {can("manage_purchasing") && !locked ? (
+                    {!locked ? (
                       <PlateField plate={order.expected_vehicle_plate || ""} onSave={(plate) => savePlate(order, plate)} />
                     ) : (
                       <span className="text-xs text-gray-400">{order.expected_vehicle_plate ? `Vehicle ${order.expected_vehicle_plate}` : "Vehicle not assigned"}</span>
@@ -1140,10 +1169,12 @@ export function PurchasesPage() {
                           <p className="text-[11px] text-rose-700">{order.cancel_reason || "No reason was recorded."}</p>
                         </div>
                       </div>
-                      {can("manage_purchasing") ? (
+                      {order.status === "cancelled" ? (
+                        <TabWrite tab="purchases">
                         <Button type="button" variant="outline" size="sm" className="h-8 rounded-xl border-rose-200 bg-white text-xs text-rose-800" disabled={busy} onClick={() => void restoreOrder(order)}>
                           Restore previous step
                         </Button>
+                        </TabWrite>
                       ) : null}
                     </div>
                   ) : null}
@@ -1178,7 +1209,9 @@ export function PurchasesPage() {
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setCancelTarget(null)}>Keep the order</Button>
+            <TabWrite tab="purchases">
             <Button type="button" className="bg-rose-700 text-white" disabled={busy || !cancelReason.trim()} onClick={() => void confirmCancel()}>Cancel the order</Button>
+            </TabWrite>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1200,7 +1233,9 @@ export function PurchasesPage() {
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setFailOrder(null)}>Cancel</Button>
+            <TabWrite tab="purchases">
             <Button type="button" className="bg-rose-700 text-white" disabled={busy} onClick={() => void confirmFail()}>Save the fail</Button>
+            </TabWrite>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1213,15 +1248,19 @@ export function PurchasesPage() {
             <DialogDescription>The first payment on Payment approval credits the full quantity. This step only keeps the receipt with the bill.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
+            <TabWrite tab="purchases">
             <SlipUpload label="Receipt" required files={invoicePhotos} onUploaded={(file) => setInvoicePhotos((current) => [...current, file])} />
+            </TabWrite>
             <Field label="Challan / slip number"><Input value={challanNumber} onChange={(event) => setChallanNumber(event.target.value)} /></Field>
             <Field label="Note from the slip"><Input value={challanNote} onChange={(event) => setChallanNote(event.target.value)} /></Field>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setReceiveOrder(null)}>Cancel</Button>
+            <TabWrite tab="purchases">
             <Button type="button" disabled={!invoicePhotos.length || busy} onClick={() => void confirmReceive()}>
               Save receipt
             </Button>
+            </TabWrite>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1337,6 +1376,7 @@ export function PurchasesPage() {
                     </select>
                   </Field>
                   <div className="flex items-end">
+                    <TabWrite tab="purchases">
                     <Button
                       type="button"
                       disabled={busy}
@@ -1345,6 +1385,7 @@ export function PurchasesPage() {
                     >
                       Save & Select Supplier
                     </Button>
+                    </TabWrite>
                   </div>
                 </div>
               ) : null}
@@ -1466,6 +1507,7 @@ export function PurchasesPage() {
                   />
                 </Field>
                 <div className="sm:col-span-2 flex justify-end">
+                  <TabWrite tab="purchases">
                   <Button
                     type="button"
                     disabled={busy}
@@ -1474,6 +1516,7 @@ export function PurchasesPage() {
                   >
                     Save & Add To Line Items
                   </Button>
+                  </TabWrite>
                 </div>
               </section>
             ) : null}
@@ -1518,6 +1561,7 @@ export function PurchasesPage() {
                   />
                 </Field>
                 <div className="sm:col-span-2 flex justify-end">
+                  <TabWrite tab="purchases">
                   <Button
                     type="button"
                     disabled={busy}
@@ -1526,6 +1570,7 @@ export function PurchasesPage() {
                   >
                     Save & Add To Line Items
                   </Button>
+                  </TabWrite>
                 </div>
               </section>
             ) : null}
@@ -1648,12 +1693,15 @@ export function PurchasesPage() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
+              <TabWrite tab="purchases">
               <SlipUpload label="Receipt photo" required files={invoicePhotos} onUploaded={(file) => setInvoicePhotos((current) => [...current, file])} />
+              </TabWrite>
             </div>
             <DialogFooter className="border-t border-gray-100 pt-4">
               <Button type="button" variant="outline" className="rounded-xl border-gray-200 text-gray-700 hover:bg-gray-50" onClick={() => setShowCreate(false)}>
                 Cancel
               </Button>
+              <TabWrite tab="purchases">
               <Button
                 type="submit"
                 disabled={busy}
@@ -1661,6 +1709,7 @@ export function PurchasesPage() {
               >
                 {editing ? "Save Purchase Order" : "Record arrival"}
               </Button>
+              </TabWrite>
             </DialogFooter>
           </form>
         </DialogContent>

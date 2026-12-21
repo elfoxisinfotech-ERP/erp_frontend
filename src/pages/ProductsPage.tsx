@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 
 import { useAuth } from "@/auth/AuthContext"
+import { TabWrite } from "@/components/TabWrite"
 import { FormBusy, PageLoading } from "@/components/PlantLoader"
 import { ProductRecipeEditor, type Option, type RecipeLine, type RouteStep } from "@/components/ProductRecipeEditor"
 import { Field, Notice, PageTitle, StatCard, StatusBadge } from "@/components/plant-ui"
@@ -116,9 +117,9 @@ const blankForm = {
 }
 
 export function ProductsPage() {
-  const { user, can } = useAuth()
+  const { user, canEditTab } = useAuth()
   const prices = canSeePrices(user?.role_name)
-  const editor = can("edit_inventory")
+  const editor = canEditTab("products")
   const [rows, setRows] = useState<Product[]>(
     () => peek<Page<Product>>("/api/products?page=1&page_size=100&q=")?.items ?? [],
   )
@@ -399,7 +400,7 @@ export function ProductsPage() {
         icon={Package}
         badge={`${rows.length} Items`}
         action={
-          editor ? (
+            <TabWrite tab="products">
             <Button
               type="button"
               className="rounded-md bg-[var(--scheme)] font-semibold text-white hover:bg-[var(--scheme-hover)]"
@@ -408,7 +409,7 @@ export function ProductsPage() {
               <PlusCircle className="mr-1.5 size-4" />
               Add New Product
             </Button>
-          ) : null
+            </TabWrite>
         }
       />
 
@@ -473,16 +474,18 @@ export function ProductsPage() {
                 {removeArmed ? <Notice variant="warning">Remove {focus.product_name}? Orders and jobs that still use it will block this.</Notice> : null}
                 <DialogFooter className="mt-4 flex items-center justify-end gap-2 border-t border-gray-100 pt-4">
                   <Button type="button" variant="outline" className="rounded-xl border-gray-200 text-gray-700 hover:bg-gray-50" onClick={() => setMode(null)}>Close</Button>
-                  {editor && removeArmed ? (
+                  {removeArmed ? (
                     <Button type="button" variant="outline" className="rounded-xl border-gray-200 text-gray-700" onClick={() => setRemoveArmed(false)}>Keep</Button>
                   ) : null}
-                  {editor ? (
+                    <TabWrite tab="products">
                     <Button type="button" variant="outline" className="rounded-xl border-gray-200 text-gray-700" disabled={busy} onClick={() => (removeArmed ? void removeProduct() : setRemoveArmed(true))}>
                       {removeArmed ? "Remove product" : "Remove"}
                     </Button>
-                  ) : null}
-                  {editor && !removeArmed ? (
+                    </TabWrite>
+                  {!removeArmed ? (
+                    <TabWrite tab="products">
                     <Button type="button" className="rounded-xl bg-green-600 font-semibold text-white hover:bg-green-700" onClick={() => setMode("edit")}>Edit</Button>
+                    </TabWrite>
                   ) : null}
                 </DialogFooter>
               </div>
@@ -680,6 +683,7 @@ export function ProductsPage() {
                   {readOnly ? "Close" : "Cancel"}
                 </Button>
                 {readOnly ? null : (
+                  <TabWrite tab="products">
                   <Button
                     type="submit"
                     disabled={busy}
@@ -687,6 +691,7 @@ export function ProductsPage() {
                   >
                     {mode === "edit" ? "Save Changes" : "Save Product to Catalog"}
                   </Button>
+                  </TabWrite>
                 )}
               </DialogFooter>
             </form>}
@@ -876,16 +881,32 @@ export function ProductsPage() {
                         </TableCell>
                       ) : null}
                       <TableCell className="text-right">
+                        <div className="flex justify-end gap-2">
+                        {editor ? null : (
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           className="rounded-lg border-gray-200 text-gray-700 hover:bg-gray-100"
-                          onClick={() => void openExisting(row, editor ? "edit" : "view")}
+                          onClick={() => void openExisting(row, "view")}
                         >
-                          {editor ? <Pencil className="mr-1 size-3.5" /> : <Eye className="mr-1 size-3.5" />}
-                          {editor ? "Edit" : "View"}
+                          <Eye className="mr-1 size-3.5" />
+                          View
                         </Button>
+                        )}
+                        <TabWrite tab="products">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="rounded-lg border-gray-200 text-gray-700 hover:bg-gray-100"
+                          onClick={() => void openExisting(row, "edit")}
+                        >
+                          <Pencil className="mr-1 size-3.5" />
+                          Edit
+                        </Button>
+                        </TabWrite>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))

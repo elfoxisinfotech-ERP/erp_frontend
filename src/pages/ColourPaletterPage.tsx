@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react"
-import { Navigate, useLocation } from "react-router-dom"
+import { useLocation } from "react-router-dom"
 import {
   Area,
   AreaChart,
@@ -24,7 +24,6 @@ import {
   TrendingUp,
 } from "lucide-react"
 
-import { useAuth } from "@/auth/AuthContext"
 import {
   DateSort,
   EmptyState,
@@ -119,7 +118,6 @@ function loadCustomProfiles(): PaletteProfile[] {
  * Isolated Colour Paletter & UI Elements Workbench under Company Profile.
  */
 export function ColourPaletterPage() {
-  const { can } = useAuth()
   const { pathname } = useLocation()
   const isOnPaletterRoute = pathname === "/settings/colour-paletter"
 
@@ -279,8 +277,6 @@ export function ColourPaletterPage() {
       return a.date.localeCompare(b.date) * factor
     })
   }, [tableRows, deptFilter, statusFilter, segmentTab, dateFilter, searchQuery, sortField, sortDir])
-
-  if (!can("manage_company")) return <Navigate to="/dashboard" replace />
 
   function handleSelectProfile(profile: PaletteProfile) {
     setActiveProfileId(profile.id)

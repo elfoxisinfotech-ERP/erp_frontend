@@ -18,7 +18,8 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
-import { canSeePrices, roleCan } from "@/lib/access"
+import { canViewTab, type TabKey } from "@/lib/tabPermissions"
+import type { UserProfile } from "@/lib/api"
 
 type NavChild = { to: string; label: string }
 
@@ -33,7 +34,8 @@ export type NavItem = {
   activeBorder: string
   dot: string
   section: string
-  show: (role: string | null | undefined) => boolean
+  tab: TabKey
+  show: (user: UserProfile | null | undefined) => boolean
   children?: NavChild[]
 }
 
@@ -49,7 +51,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-emerald-600",
     dot: "bg-emerald-600",
     section: "CORE",
-    show: () => true,
+    tab: "dashboard",
+    show: (user) => canViewTab(user, "dashboard"),
   },
   {
     to: "/reports",
@@ -62,7 +65,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-indigo-600",
     dot: "bg-indigo-600",
     section: "CORE",
-    show: (role) => roleCan(role, "view_reports"),
+    tab: "reports",
+    show: (user) => canViewTab(user, "reports"),
   },
   {
     to: "/payments",
@@ -75,7 +79,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-[var(--scheme)]",
     dot: "bg-[var(--scheme)]",
     section: "CORE",
-    show: (role) => canSeePrices(role),
+    tab: "payments",
+    show: (user) => canViewTab(user, "payments"),
   },
   {
     to: "/production",
@@ -88,7 +93,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-cyan-600",
     dot: "bg-cyan-600",
     section: "OPERATIONS",
-    show: (role) => roleCan(role, "view_assigned_work"),
+    tab: "production",
+    show: (user) => canViewTab(user, "production"),
   },
   {
     to: "/staff",
@@ -101,7 +107,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-amber-600",
     dot: "bg-amber-600",
     section: "OPERATIONS",
-    show: (role) => role === "staff",
+    tab: "staff",
+    show: (user) => canViewTab(user, "staff"),
   },
   {
     to: "/departments",
@@ -114,7 +121,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-sky-600",
     dot: "bg-sky-600",
     section: "OPERATIONS",
-    show: (role) => roleCan(role, "edit_inventory"),
+    tab: "departments",
+    show: (user) => canViewTab(user, "departments"),
   },
   {
     to: "/products",
@@ -127,7 +135,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-blue-600",
     dot: "bg-blue-600",
     section: "INVENTORY",
-    show: (role) => roleCan(role, "view_inventory"),
+    tab: "products",
+    show: (user) => canViewTab(user, "products"),
   },
   {
     to: "/materials",
@@ -140,7 +149,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-teal-600",
     dot: "bg-teal-600",
     section: "INVENTORY",
-    show: (role) => roleCan(role, "view_inventory"),
+    tab: "materials",
+    show: (user) => canViewTab(user, "materials"),
   },
   {
     to: "/purchases",
@@ -153,7 +163,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-rose-600",
     dot: "bg-rose-600",
     section: "COMMERCE",
-    show: (role) => roleCan(role, "manage_purchasing") || role === "staff",
+    tab: "purchases",
+    show: (user) => canViewTab(user, "purchases"),
   },
   {
     to: "/sales",
@@ -166,7 +177,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-emerald-600",
     dot: "bg-emerald-600",
     section: "COMMERCE",
-    show: (role) => roleCan(role, "manage_sales"),
+    tab: "sales",
+    show: (user) => canViewTab(user, "sales"),
   },
   {
     to: "/customers",
@@ -179,7 +191,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-fuchsia-600",
     dot: "bg-fuchsia-600",
     section: "COMMERCE",
-    show: (role) => roleCan(role, "manage_sales"),
+    tab: "customers",
+    show: (user) => canViewTab(user, "customers"),
   },
   {
     to: "/suppliers",
@@ -192,7 +205,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-lime-600",
     dot: "bg-lime-600",
     section: "COMMERCE",
-    show: (role) => roleCan(role, "view_suppliers"),
+    tab: "suppliers",
+    show: (user) => canViewTab(user, "suppliers"),
   },
   {
     to: "/accountant",
@@ -205,7 +219,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-orange-600",
     dot: "bg-orange-600",
     section: "ADMINISTRATION",
-    show: (role) => roleCan(role, "approve_jobs"),
+    tab: "accountant",
+    show: (user) => canViewTab(user, "accountant"),
     children: [
       { to: "/accountant/jobs", label: "Job approval" },
       { to: "/accountant/payments", label: "Payment approval" },
@@ -222,7 +237,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-black",
     dot: "bg-neutral-700",
     section: "ADMINISTRATION",
-    show: (role) => roleCan(role, "view_reports"),
+    tab: "activity",
+    show: (user) => canViewTab(user, "activity"),
   },
   {
     to: "/users",
@@ -235,7 +251,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-purple-600",
     dot: "bg-purple-600",
     section: "ADMINISTRATION",
-    show: (role) => roleCan(role, "manage_staff_users"),
+    tab: "users",
+    show: (user) => canViewTab(user, "users"),
   },
   {
     to: "/settings",
@@ -248,7 +265,8 @@ export const NAV: NavItem[] = [
     activeBorder: "border-l-black",
     dot: "bg-black",
     section: "ADMINISTRATION",
-    show: (role) => roleCan(role, "manage_company"),
+    tab: "settings",
+    show: (user) => canViewTab(user, "settings"),
     children: [
       { to: "/settings/company", label: "Company details" },
       { to: "/settings/colour-paletter", label: "Colour Paletter" },

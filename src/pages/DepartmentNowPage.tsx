@@ -112,6 +112,7 @@ export function DepartmentNowPage({ operationId }: { operationId?: string }) {
             ) : null}
           </div>
           <StageDesk
+            tab={operationId ? "staff" : "departments"}
             jobId={job.job_id}
             jobStatus={job.job_status}
             quantity={job.finish_quantity || job.quantity}
