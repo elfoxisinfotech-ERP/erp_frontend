@@ -21,7 +21,7 @@ import {
 import { canViewTab, type TabKey } from "@/lib/tabPermissions"
 import type { UserProfile } from "@/lib/api"
 
-type NavChild = { to: string; label: string }
+type NavChild = { to: string; label: string; tab?: TabKey }
 
 export type NavItem = {
   to: string
@@ -151,6 +151,11 @@ export const NAV: NavItem[] = [
     section: "INVENTORY",
     tab: "materials",
     show: (user) => canViewTab(user, "materials"),
+    children: [
+      { to: "/materials", label: "Raw Materials" },
+      { to: "/materials?class=PART", label: "Parts" },
+      { to: "/materials?class=SCRAP", label: "Scrap" },
+    ],
   },
   {
     to: "/purchases",
@@ -168,7 +173,7 @@ export const NAV: NavItem[] = [
   },
   {
     to: "/sales",
-    label: "Sales & Dispatch",
+    label: "Sales and Dispatch",
     shortLabel: "Sales",
     icon: FileText,
     iconColor: "text-white",
@@ -178,7 +183,11 @@ export const NAV: NavItem[] = [
     dot: "bg-emerald-600",
     section: "COMMERCE",
     tab: "sales",
-    show: (user) => canViewTab(user, "sales"),
+    show: (user) => canViewTab(user, "sales") || canViewTab(user, "dispatch"),
+    children: [
+      { to: "/sales", label: "Sales", tab: "sales" },
+      { to: "/dispatch", label: "Dispatch", tab: "dispatch" },
+    ],
   },
   {
     to: "/customers",
@@ -281,9 +290,16 @@ function sectionTarget(to: string): string | undefined {
   return to
 }
 
-export function navForPath(pathname: string): NavMatch | undefined {
+export function navChildActive(pathname: string, search: string, to: string) {
+  const url = new URL(to, "http://local")
+  if (pathname !== url.pathname && !pathname.startsWith(`${url.pathname}/`)) return false
+  if (!url.search) return search === "" || search === "?"
+  return search === url.search
+}
+
+export function navForPath(pathname: string, search = ""): NavMatch | undefined {
   for (const item of NAV) {
-    const child = item.children?.find((entry) => pathname === entry.to || pathname.startsWith(`${entry.to}/`))
+    const child = item.children?.find((entry) => navChildActive(pathname, search, entry.to))
     if (child) {
       return {
         ...item,

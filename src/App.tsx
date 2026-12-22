@@ -29,6 +29,7 @@ import { ProfilePage } from "@/pages/ProfilePage"
 import { PurchasesPage } from "@/pages/PurchasesPage"
 import { ReportsPage } from "@/pages/ReportsPage"
 import { ResetPasswordPage } from "@/pages/ResetPasswordPage"
+import { DispatchPage } from "@/pages/DispatchPage"
 import { SalesPage } from "@/pages/SalesPage"
 import { SettingsPage } from "@/pages/SettingsPage"
 import { StaffPage } from "@/pages/StaffPage"
@@ -101,6 +102,7 @@ export default function App() {
         <Route path="suppliers" element={<Guarded tab="suppliers"><SuppliersPage /></Guarded>} />
         <Route path="purchases" element={<Guarded tab="purchases"><PurchasesPage /></Guarded>} />
         <Route path="sales" element={<Guarded tab="sales"><SalesPage /></Guarded>} />
+        <Route path="dispatch" element={<Guarded tab="dispatch"><DispatchPage /></Guarded>} />
         <Route path="customers" element={<Guarded tab="customers"><CustomersPage /></Guarded>} />
         <Route path="settings" element={<Navigate to="/settings/company" replace />} />
         <Route path="settings/company" element={<Guarded tab="settings"><SettingsPage /></Guarded>} />

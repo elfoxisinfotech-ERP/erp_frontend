@@ -66,6 +66,7 @@ type Line = {
 type Order = {
   id: string
   customer_name: string | null
+  customer_address?: string | null
   status: string
   delivery_charge: string
   packaging_user_id: string | null
@@ -192,9 +193,33 @@ function billFileName(name: string | null) {
   return `${initials}-${day}-${month}-${year}.pdf`
 }
 
-function OrderFlow({ status }: { status: string }) {
-  const steps = STATUSES.filter((step) => step.id !== "cancelled")
-  const current = steps.findIndex((step) => step.id === stage(status))
+function paidInFull(order: { invoice_total?: string | null; invoice_amount_paid?: string | null }) {
+  const total = Number(order.invoice_total || 0)
+  const paid = Number(order.invoice_amount_paid || 0)
+  return total > 0 && paid >= total
+}
+
+function salesStage(order: { status: string; invoice_total?: string | null; invoice_amount_paid?: string | null }) {
+  if (stage(order.status) === "cancelled") return "cancelled"
+  if (paidInFull(order)) return "payment_complete"
+  if (stage(order.status) === "delivered") return "delivered"
+  return "open"
+}
+
+function OrderFlow({ status, salesDesk = false, paid = false }: { status: string; salesDesk?: boolean; paid?: boolean }) {
+  const steps = salesDesk
+    ? [
+        { id: "delivered", label: "Delivered", desc: "The order has left the plant." },
+        { id: "payment_complete", label: "Payment Complete", desc: "The invoice is paid in full." },
+      ]
+    : STATUSES.filter((step) => step.id !== "cancelled")
+  const current = salesDesk
+    ? paid
+      ? 1
+      : stage(status) === "delivered"
+        ? 0
+        : -1
+    : steps.findIndex((step) => step.id === stage(status))
   const cancelled = stage(status) === "cancelled"
   return (
     <ol className="flex flex-wrap items-center gap-1 border-b border-gray-100 bg-white px-5 py-2">
@@ -227,8 +252,10 @@ function blankLine(productId = ""): FormLine {
   return { key: crypto.randomUUID(), product_id: productId, quantity: "1", shortfall_choice: "make", custom_unit: "", gst: true }
 }
 
-export function SalesPage() {
+export function SalesPage({ desk = "sales" }: { desk?: "sales" | "dispatch" }) {
   const { user, canEditTab } = useAuth()
+  const writeTab = desk === "dispatch" ? "dispatch" : "sales"
+  const salesDesk = desk === "sales"
   const prices = canSeePrices(user?.role_name)
   const [orders, setOrders] = useState<Order[]>(() => peek<Order[]>("/api/sales/orders") ?? [])
   const [customers, setCustomers] = useState<Option[]>([])
@@ -355,7 +382,7 @@ export function SalesPage() {
   useEffect(() => {
     void load().catch((caught) => setError(errorMessage(caught)))
   }, [])
-  useRefreshWhenShown("/sales", load, (caught) => setError(errorMessage(caught)))
+  useRefreshWhenShown(desk === "dispatch" ? "/dispatch" : "/sales", load, (caught) => setError(errorMessage(caught)))
 
   const packerName = (id: string | null) => people.find((item) => item.id === id)?.label
 
@@ -611,6 +638,26 @@ export function SalesPage() {
     }
   }
 
+  async function sendChallan(order: Order) {
+    if (whatsappBusy) return
+    setWhatsappBusy(true)
+    try {
+      const preview = await api<{ document_label: string; document_number: string; route_label: string; masked_number: string }>(
+        `/api/sales/orders/${order.id}/challan-whatsapp`,
+      )
+      if (!window.confirm(`${preview.document_label} ${preview.document_number} goes to ${preview.route_label} ${preview.masked_number}.`)) return
+      await api(`/api/sales/orders/${order.id}/challan-whatsapp`, {
+        method: "POST",
+        body: JSON.stringify({ confirm: true }),
+      })
+      toast.success("Challan sent on WhatsApp")
+    } catch (caught) {
+      setError(errorMessage(caught))
+    } finally {
+      setWhatsappBusy(false)
+    }
+  }
+
   async function openWhatsApp(order: Order) {
     if (!order.invoice_id || whatsappBusy) return
     setWhatsappBusy(true)
@@ -667,7 +714,7 @@ export function SalesPage() {
   const filteredOrders = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     return orders.filter((order) => {
-      const current = stage(order.status)
+      const current = salesDesk ? salesStage(order) : stage(order.status)
       const matchesStatus = statusFilter === "all" || current === statusFilter || kept.includes(order.id)
       if (!matchesStatus) return false
       const traded = order.lines.some((line) => line.product_type === "purchased")
@@ -681,35 +728,42 @@ export function SalesPage() {
         .toLowerCase()
       return haystack.includes(query)
     })
-  }, [orders, statusFilter, goodsFilter, searchQuery, kept, people])
+  }, [orders, statusFilter, goodsFilter, searchQuery, kept, people, salesDesk])
 
   const counts = useMemo(() => {
-    const of = (id: string) => orders.filter((order) => stage(order.status) === id).length
+    const of = (id: string) => orders.filter((order) => (salesDesk ? salesStage(order) : stage(order.status)) === id).length
     return {
       total: orders.length,
       initiated: of("initiated"),
       process: of("process"),
       inDelivery: of("in_delivery"),
       delivered: of("delivered"),
+      paymentComplete: of("payment_complete"),
       cancelled: of("cancelled"),
     }
-  }, [orders])
+  }, [orders, salesDesk])
 
   return (
     <div className="space-y-6">
       <PageTitle
-        title="Sales & Dispatch Orders"
-        hint="Dispatch finished goods to client accounts and hold plant stock as each order is logged. Track packing, delivery, dispatch, and the invoice raised for every line."
+        title={salesDesk ? "Sales Orders" : "Dispatch"}
+        hint={salesDesk ? "Log incoming orders, raise the invoice, download the PDF, and send that invoice on WhatsApp. Dispatch and the challan photo sit on the Dispatch tab." : "Transport challans linked to a sales order. Upload the challan photo or PDF, then send it on WhatsApp."}
         guide={[
           {
             heading: "How an order moves",
-            items: [
-              { label: "Initiated", detail: "The order is logged and the quantity is held for this client." },
-              { label: "In Process", detail: "The assigned packer is preparing the goods. Start packing moves an order here." },
-              { label: "In Delivery", detail: "The goods have left the plant. Step back returns the order to packing, and the hold stays." },
-              { label: "Delivered", detail: "Dispatch Order removes the held quantity from stock." },
-              { label: "Cancelled", detail: "The order is voided and the hold is released." },
-            ],
+            items: salesDesk
+              ? [
+                  { label: "Delivered", detail: "The order has left the plant. Packing and the challan sit on Dispatch." },
+                  { label: "Payment Complete", detail: "The invoice is paid in full." },
+                  { label: "Cancelled", detail: "The order is voided and the hold is released." },
+                ]
+              : [
+                  { label: "Initiated", detail: "The order is logged and the quantity is held for this client." },
+                  { label: "In Process", detail: "The assigned packer is preparing the goods. Start packing moves an order here." },
+                  { label: "In Delivery", detail: "The goods have left the plant. Step back returns the order to packing, and the hold stays." },
+                  { label: "Delivered", detail: "The challan photo or PDF marks the order delivered." },
+                  { label: "Cancelled", detail: "The order is voided and the hold is released." },
+                ],
           },
           {
             heading: "The card",
@@ -731,8 +785,9 @@ export function SalesPage() {
         icon={FileText}
         badge={`${orders.length} Orders`}
         action={
+          salesDesk ? (
           <div className="flex flex-wrap items-center gap-2">
-          <TabWrite tab="sales">
+          <TabWrite tab={writeTab}>
           <Dialog open={showCreate} onOpenChange={setShowCreate}>
             <DialogTrigger asChild>
               <Button
@@ -769,7 +824,7 @@ export function SalesPage() {
                     <div className="mt-3 grid gap-3 rounded-2xl border border-gray-200 p-3 sm:grid-cols-2">
                       <CustomerFields form={clientForm} onChange={setClientForm} />
                       {clientError ? <p className="text-xs text-rose-700 sm:col-span-2">{clientError}</p> : null}
-                      <TabWrite tab="sales">
+                      <TabWrite tab={writeTab}>
                       <Button type="button" className="rounded-xl bg-green-600 text-white sm:col-span-2" onClick={() => void createClient()}>
                         Save & Select Client
                       </Button>
@@ -804,7 +859,7 @@ export function SalesPage() {
                           required
                         />
                           <div className="sm:col-span-2">
-                            <TabWrite tab="sales">
+                            <TabWrite tab={writeTab}>
                             <Button type="button" variant="outline" className="h-8 rounded-xl text-xs" onClick={() => setProductKey(productKey === line.key ? null : line.key)}>
                               {productKey === line.key ? "Hide product form" : "+ New product"}
                             </Button>
@@ -837,7 +892,7 @@ export function SalesPage() {
                                 {prices ? <Field label="Sale Price"><Input value={productDraft.sale_price_without_gst} onChange={(event) => setProductDraft({ ...productDraft, sale_price_without_gst: event.target.value })} /></Field> : null}
                                 <Field label="Alert Qty"><Input value={productDraft.alert_quantity} onChange={(event) => setProductDraft({ ...productDraft, alert_quantity: event.target.value })} /></Field>
                                 {productError ? <p className="text-xs text-rose-700 sm:col-span-2">{productError}</p> : null}
-                                <TabWrite tab="sales">
+                                <TabWrite tab={writeTab}>
                                 <Button type="button" className="rounded-xl bg-green-600 text-white" onClick={() => void createProduct(line.key)}>Save & Select Product</Button>
                                 </TabWrite>
                               </div>
@@ -982,7 +1037,7 @@ export function SalesPage() {
                   <Button type="button" variant="outline" className="border-gray-200 hover:bg-gray-50 text-gray-700" onClick={() => setShowCreate(false)}>
                     Cancel
                   </Button>
-                  <TabWrite tab="sales">
+                  <TabWrite tab={writeTab}>
                   <Button
                     type="submit"
                     className="rounded-xl bg-green-600 hover:bg-green-700 font-semibold text-white shadow-xs"
@@ -996,6 +1051,7 @@ export function SalesPage() {
           </Dialog>
           </TabWrite>
           </div>
+          ) : null
         }
       />
 
@@ -1005,14 +1061,21 @@ export function SalesPage() {
         <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
         <FilterPanel title="Status">
           {(
-            [
-              ["all", `All (${counts.total})`, "bg-emerald-700"],
-              ["initiated", `Initiated (${counts.initiated})`, "bg-amber-600"],
-              ["process", `Process (${counts.process})`, "bg-blue-600"],
-              ["in_delivery", `In Delivery (${counts.inDelivery})`, "bg-sky-600"],
-              ["delivered", `Delivered (${counts.delivered})`, "bg-emerald-600"],
-              ["cancelled", `Cancelled (${counts.cancelled})`, "bg-rose-600"],
-            ] as const
+            (salesDesk
+              ? [
+                  ["all", `All (${counts.total})`, "bg-emerald-700"],
+                  ["delivered", `Delivered (${counts.delivered})`, "bg-emerald-600"],
+                  ["payment_complete", `Payment Complete (${counts.paymentComplete})`, "bg-emerald-600"],
+                  ["cancelled", `Cancelled (${counts.cancelled})`, "bg-rose-600"],
+                ]
+              : [
+                  ["all", `All (${counts.total})`, "bg-emerald-700"],
+                  ["initiated", `Initiated (${counts.initiated})`, "bg-amber-600"],
+                  ["process", `Process (${counts.process})`, "bg-blue-600"],
+                  ["in_delivery", `In Delivery (${counts.inDelivery})`, "bg-sky-600"],
+                  ["delivered", `Delivered (${counts.delivered})`, "bg-emerald-600"],
+                  ["cancelled", `Cancelled (${counts.cancelled})`, "bg-rose-600"],
+                ]) as ReadonlyArray<readonly [string, string, string]>
           ).map(([id, label, active]) => (
             <button
               key={id}
@@ -1072,7 +1135,7 @@ export function SalesPage() {
             const current = stage(order.status)
             const packer = order.packaging_name || packerName(order.packaging_user_id) || "Unassigned"
             const next =
-              current === "initiated" ? "process" : current === "process" ? "in_delivery" : ""
+              !salesDesk && current === "initiated" ? "process" : !salesDesk && current === "process" ? "in_delivery" : ""
             const nextLabel =
               current === "initiated" ? "Start packing" : current === "process" ? "Mark In Delivery" : ""
             return (
@@ -1092,7 +1155,9 @@ export function SalesPage() {
                       <div className="flex items-center gap-2">
                         <h3 className="text-sm font-bold text-gray-900">{order.customer_name ?? "Direct Walk-in"}</h3>
                         <p className="text-[11px] text-gray-500">
-                          {order.gst_billing === false ? "NON-GST" : "GST"}
+                          {order.gst_billing === false ? "Bill of Supply" : "Tax Invoice"}
+                          {order.customer_address ? ` · ${order.customer_address}` : ""}
+                          {` · SO ${order.id.slice(0, 8).toUpperCase()}`}
                           {order.dispatch_by ? ` · Dispatch by ${new Date(order.dispatch_by).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}
                           {order.job_due_at ? ` · Job due ${new Date(order.job_due_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}
                           {order.blocked_material ? " · blocked: material short" : ""}
@@ -1113,7 +1178,7 @@ export function SalesPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge status={current} />
+                    <StatusBadge status={salesDesk ? salesStage(order) : current} />
                     <Button
                       type="button"
                       variant="outline"
@@ -1149,8 +1214,8 @@ export function SalesPage() {
                         {billFileName(order.customer_name).replace(/\.pdf$/, "")}
                       </Button>
                     ) : null}
-                    {order.invoice_has_pdf && order.invoice_id ? (
-                      <TabWrite tab="sales">
+                    {salesDesk && order.invoice_has_pdf && order.invoice_id ? (
+                      <TabWrite tab={writeTab}>
                       <Button
                         type="button"
                         size="sm"
@@ -1159,6 +1224,19 @@ export function SalesPage() {
                         onClick={() => void openWhatsApp(order)}
                       >
                         Send on WhatsApp
+                      </Button>
+                      </TabWrite>
+                    ) : null}
+                    {!salesDesk && order.receipt_attachment_id ? (
+                      <TabWrite tab={writeTab}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 rounded-md bg-[var(--scheme)] px-2.5 text-xs font-semibold text-white hover:bg-[var(--scheme-hover)]"
+                        disabled={whatsappBusy}
+                        onClick={() => void sendChallan(order)}
+                      >
+                        Send Challan on WhatsApp
                       </Button>
                       </TabWrite>
                     ) : null}
@@ -1173,7 +1251,7 @@ export function SalesPage() {
                       </span>
                     ) : null}
                     {next ? (
-                      <TabWrite tab="sales">
+                      <TabWrite tab={writeTab}>
                       <Button
                         type="button"
                         size="sm"
@@ -1186,8 +1264,8 @@ export function SalesPage() {
                       </Button>
                       </TabWrite>
                     ) : null}
-                    {current !== "delivered" && current !== "cancelled" ? (
-                      <TabWrite tab="sales">
+                    {!salesDesk && current !== "delivered" && current !== "cancelled" ? (
+                      <TabWrite tab={writeTab}>
                       <Button
                         type="button"
                         variant="outline"
@@ -1203,7 +1281,7 @@ export function SalesPage() {
                     ) : null}
                   </div>
                 </div>
-                <OrderFlow status={current} />
+                <OrderFlow status={current} salesDesk={salesDesk} paid={paidInFull(order)} />
                 <div className="flex items-start gap-3 p-4">
                   {order.receipt_attachment_id || (current !== "delivered" && current !== "cancelled") ? (
                     <div className="flex w-28 shrink-0 flex-col gap-1.5">
@@ -1215,13 +1293,13 @@ export function SalesPage() {
                           className="grid size-28 place-items-center gap-1 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-center text-[11px] font-medium text-[var(--ink)]"
                         >
                           <FileText className="size-4" />
-                          Receipt
+                          {salesDesk ? "Receipt" : "Challan"}
                         </a>
                       ) : (
-                        <TabWrite tab="sales">
+                        <TabWrite tab={writeTab}>
                         <SlipUpload
                           shape="square"
-                          label="Receipt"
+                          label={salesDesk ? "Receipt" : "Challan"}
                           required
                           files={[]}
                           onUploaded={(file) => saveReceipt(order, file.attachment_id)}
@@ -1316,7 +1394,7 @@ export function SalesPage() {
               </p>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => { setBillFor(null); setDraft(null); setBillReady(null) }}>Close</Button>
-                <TabWrite tab="sales">
+                <TabWrite tab={writeTab}>
                 <Button
                   type="button"
                   className="bg-[var(--scheme)] text-white hover:bg-[var(--scheme-hover)]"
@@ -1475,7 +1553,7 @@ export function SalesPage() {
                 <Button type="button" variant="outline" className="border-gray-200 hover:bg-gray-50 text-gray-700" onClick={() => { setBillFor(null); setDraft(null) }}>
                   Cancel
                 </Button>
-                <TabWrite tab="sales">
+                <TabWrite tab={writeTab}>
                 <Button type="submit" className="rounded-xl bg-green-600 font-semibold text-white shadow-xs hover:bg-green-700">
                   {draft.has_pdf ? "Update bill" : "Create bill"}
                 </Button>
@@ -1514,7 +1592,7 @@ export function SalesPage() {
             >
               Keep it
             </Button>
-            <TabWrite tab="sales">
+            <TabWrite tab={writeTab}>
             <Button
               type="button"
               className="bg-[var(--scheme)] text-white hover:bg-[var(--scheme-hover)]"

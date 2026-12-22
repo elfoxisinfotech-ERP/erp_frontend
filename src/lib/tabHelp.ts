@@ -51,8 +51,8 @@ export const TAB_HELP: Record<TabKey, TabHelp> = {
     edit: "Lets this login add or change products and recipes.",
   },
   materials: {
-    what: "Raw Materials, Parts, and Other / Misc stock, including the item ledger.",
-    where: "Sidebar, INVENTORY, Raw Materials. Path /materials.",
+    what: "Raw Materials, Parts, and Scrap stock, including the item ledger.",
+    where: "Sidebar, INVENTORY, Raw Materials. Paths /materials, /materials?class=PART, and /materials?class=SCRAP.",
     view: "Opens stock lists, item records, and ledgers.",
     edit: "Lets this login add or change materials, parts, and stock adjustments.",
   },
@@ -63,10 +63,16 @@ export const TAB_HELP: Record<TabKey, TabHelp> = {
     edit: "Lets this login create, receive, or change purchase orders.",
   },
   sales: {
-    what: "Sales and dispatch, including invoices already on this plant.",
-    where: "Sidebar, COMMERCE, Sales & Dispatch. Path /sales.",
-    view: "Opens sales orders and dispatch.",
-    edit: "Lets this login create or change sales and dispatch.",
+    what: "Sales orders, invoices, invoice PDFs, and Send on WhatsApp.",
+    where: "Sidebar, COMMERCE, Sales and Dispatch, Sales. Path /sales.",
+    view: "Opens sales orders and invoices.",
+    edit: "Lets this login create or change sales orders and invoices.",
+  },
+  dispatch: {
+    what: "Dispatch challans linked to a sales order, including the challan photo and Send Challan on WhatsApp.",
+    where: "Sidebar, COMMERCE, Sales and Dispatch, Dispatch. Path /dispatch.",
+    view: "Opens dispatch orders and stored challan files.",
+    edit: "Lets this login upload a challan and send it on WhatsApp.",
   },
   customers: {
     what: "Customer clients used on sales.",
@@ -107,7 +113,8 @@ export const TAB_HELP: Record<TabKey, TabHelp> = {
 }
 
 export function tabHelpShot(tab: TabKey, state: "page" | "hidden" | "view-only") {
-  return `/tab-help/${tab}-${state}.png`
+  const file = tab === "dispatch" ? "sales" : tab
+  return `/tab-help/${file}-${state}.png`
 }
 
 export function tabHelpTitle(tab: TabKey) {

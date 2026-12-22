@@ -89,10 +89,15 @@ const selectClass =
 
 const SOURCE_FILTERS = [
   { id: "all", label: "All" },
-  { id: "manufactured", label: "Manufactured" },
-  { id: "purchased", label: "Purchased" },
-  { id: "both", label: "Both" },
+  { id: "purchased", label: "Finished products (purchase)" },
+  { id: "manufactured", label: "Manufactured products" },
 ] as const
+
+function matchesSource(productType: string, source: (typeof SOURCE_FILTERS)[number]["id"]) {
+  if (source === "all") return true
+  if (source === "purchased") return productType === "purchased" || productType === "both"
+  return productType === "manufactured" || productType === "both"
+}
 
 function availableTone(status: string | null | undefined) {
   return (status ?? "").includes("low") ? "text-[#f47067]" : "text-[var(--ink)]"
@@ -152,6 +157,10 @@ export function ProductsPage() {
   const [source, setSource] = useState<(typeof SOURCE_FILTERS)[number]["id"]>("all")
   const [trades, setTrades] = useState<TradeItem[]>([])
   const [tradeSummary, setTradeSummary] = useState<TradeSummary | null>(null)
+  const monthStart = new Date()
+  const [fromDate, setFromDate] = useState(`${monthStart.getFullYear()}-${String(monthStart.getMonth() + 1).padStart(2, "0")}-01`)
+  const [toDate, setToDate] = useState(monthStart.toISOString().slice(0, 10))
+  const [periodRows, setPeriodRows] = useState<{ id: string; name: string; purchased_qty: string; sold_qty: string; dispatched_qty: string; gst_revenue: string | null; nongst_revenue: string | null }[]>([])
   const boughtOnly = listView === "bought"
 
   async function load(search = query, asFilter = false) {
@@ -188,6 +197,13 @@ export function ProductsPage() {
     loadRecipeOptions().catch((caught) => setError(errorMessage(caught)))
   }, [])
   useRefreshWhenShown("/products", () => load(), (caught) => setError(errorMessage(caught)))
+
+  useEffect(() => {
+    if (!fromDate || !toDate) return
+    api<typeof periodRows>(`/api/products/period-stats?from_date=${fromDate}&to_date=${toDate}`)
+      .then(setPeriodRows)
+      .catch((caught) => setError(errorMessage(caught)))
+  }, [fromDate, toDate])
 
   useEffect(() => {
     if (listView !== "bought") return
@@ -388,7 +404,7 @@ export function ProductsPage() {
   }
 
   const readOnly = mode === "view"
-  const listed = source === "all" ? rows : rows.filter((row) => row.product_type === source)
+  const listed = rows.filter((row) => matchesSource(row.product_type, source))
   const title =
     mode === "create" ? "Add New Product" : mode === "edit" ? `Edit ${form.product_name}` : form.product_name
 
@@ -708,27 +724,63 @@ export function ProductsPage() {
         </div>
       ) : null}
 
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="From">
+          <Input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} />
+        </Field>
+        <Field label="To">
+          <Input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} />
+        </Field>
+      </div>
+
+      {periodRows.length > 0 ? (
+        <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--surface)]">
+          <div className="border-b border-[var(--line)] px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-[var(--ink-soft)]">Period totals</div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Product</TableHead>
+                <TableHead className="text-right">Purchased</TableHead>
+                <TableHead className="text-right">Sold</TableHead>
+                <TableHead className="text-right">Dispatched</TableHead>
+                {prices ? <TableHead className="text-right">GST amount</TableHead> : null}
+                {prices ? <TableHead className="text-right">Non-GST amount</TableHead> : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {periodRows.filter((row) => listed.some((item) => item.id === row.id)).map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>{row.name}</TableCell>
+                  <TableCell className="text-right">{Number(row.purchased_qty)}</TableCell>
+                  <TableCell className="text-right">{Number(row.sold_qty)}</TableCell>
+                  <TableCell className="text-right">{Number(row.dispatched_qty)}</TableCell>
+                  {prices ? <TableCell className="text-right"><span className="money-figure">{row.gst_revenue ?? "—"}</span></TableCell> : null}
+                  {prices ? <TableCell className="text-right"><span className="money-figure">{row.nongst_revenue ?? "—"}</span></TableCell> : null}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-3">
         {listView === "stock" ? (
-          <div className="flex h-fit flex-wrap gap-2">
-            {SOURCE_FILTERS.map((item) => {
-              const count = item.id === "all" ? rows.length : rows.filter((row) => row.product_type === item.id).length
-              const on = source === item.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={cn(
-                    "h-10 rounded-md px-3 text-sm font-medium",
-                    on ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)]",
-                  )}
-                  onClick={() => setSource(item.id)}
-                >
-                  {item.label} ({count})
-                </button>
-              )
-            })}
-          </div>
+          <Field label="Product type">
+            <select
+              className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)]"
+              value={source}
+              onChange={(event) => setSource(event.target.value as (typeof SOURCE_FILTERS)[number]["id"])}
+            >
+              {SOURCE_FILTERS.map((item) => {
+                const count = rows.filter((row) => matchesSource(row.product_type, item.id)).length
+                return (
+                  <option key={item.id} value={item.id}>
+                    {item.label} ({count})
+                  </option>
+                )
+              })}
+            </select>
+          </Field>
         ) : null}
         <label className="ml-auto flex h-10 w-fit cursor-pointer items-center gap-3 text-sm font-medium text-[var(--ink)]">
           Bought
