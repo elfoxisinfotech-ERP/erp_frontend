@@ -39,10 +39,13 @@ type Supplier = {
   id: string
   supplier_company_name: string
   supply_kind: string
+  vendor_supply_type?: string
+  tax_handling_mode?: string
+  address?: string
   raw_material_ids?: string[]
   product_ids?: string[]
 }
-type Material = { id: string; name: string; category_id: string | null; measurement_unit_id?: string; price?: string | null; purchase_price?: string | null }
+type Material = { id: string; name: string; category_id: string | null; measurement_unit_id?: string; price?: string | null; purchase_price?: string | null; item_class?: string }
 type Product = { id: string; product_name: string; category_id: string; measurement_unit_id?: string; gst?: boolean; gst_percent?: number; sale_price_without_gst?: string | null; last_purchase_price?: string | null }
 type Line = {
   id?: string
@@ -76,6 +79,9 @@ type Order = {
   pickup_user_id?: string | null
   cancel_reason?: string | null
   status_before_cancel?: string | null
+  supplier_address?: string | null
+  tax_handling_mode?: string | null
+  challan_number?: string | null
   lines: Line[]
   attachments?: OrderFile[]
 }
@@ -234,7 +240,19 @@ export function PurchasesPage() {
   const [editing, setEditing] = useState<Order | null>(null)
   const [panel, setPanel] = useState<"supplier" | "material" | "product" | null>(null)
   const [supplierForm, setSupplierForm] = useState(emptySupplier)
-  const [draftMaterial, setDraftMaterial] = useState({ name: "", category_id: "", measurement_unit_id: "" })
+  const [itemType, setItemType] = useState<"RAW_MATERIAL" | "PART" | "SCRAP" | "FINISHED">("RAW_MATERIAL")
+  const [draftMaterial, setDraftMaterial] = useState({
+    name: "",
+    category_id: "",
+    measurement_unit_id: "",
+    item_class: "RAW_MATERIAL",
+    size: "",
+    thickness: "",
+    scrap_source: "RAW_MATERIAL",
+    tax_handling_mode: "GST_ONLY",
+    has_size: false,
+    parent_raw_material_id: "",
+  })
   const [draftProduct, setDraftProduct] = useState({ product_name: "", sku_number: "", category_id: "", measurement_unit_id: "" })
   const [header, setHeader] = useState({
     supplier_id: "",
@@ -548,13 +566,13 @@ export function PurchasesPage() {
   }
 
   async function createMaterial() {
-    if (!draftMaterial.name.trim() || !header.supplier_id || !draftMaterial.category_id) {
-      setError("Choose a supplier, then enter the raw material name and category.")
+    if (!draftMaterial.name.trim() || !header.supplier_id || (draftMaterial.item_class !== "SCRAP" && draftMaterial.item_class !== "PART" && !draftMaterial.category_id)) {
+      setError("Choose a supplier, then enter the item name.")
       return
     }
     await guard(async () => {
       try {
-        const created = await api<Material>("/api/raw-materials/", {
+        const created = await api<Material>("/api/purchase-orders/items", {
           method: "POST",
           body: JSON.stringify({
             name: draftMaterial.name.trim(),
@@ -562,11 +580,17 @@ export function PurchasesPage() {
             quantity: "0",
             alert_quantity: "0",
             measurement_unit_id: draftMaterial.measurement_unit_id,
-            category_id: draftMaterial.category_id,
+            category_id: draftMaterial.category_id || null,
             supplier_id: header.supplier_id,
             price: "0",
             purchase_price: "0",
             description: null,
+            item_class: draftMaterial.item_class,
+            size: draftMaterial.size || null,
+            thickness: draftMaterial.thickness || null,
+            scrap_source: draftMaterial.item_class === "SCRAP" ? draftMaterial.scrap_source : null,
+            tax_handling_mode: draftMaterial.item_class === "SCRAP" ? draftMaterial.tax_handling_mode : null,
+            parent_raw_material_id: draftMaterial.item_class === "SCRAP" && draftMaterial.parent_raw_material_id ? draftMaterial.parent_raw_material_id : null,
           }),
         })
         setDraftMaterial((current) => ({ ...current, name: "" }))
@@ -970,7 +994,9 @@ export function PurchasesPage() {
                           {staff ? "Incoming Material Shipment" : (order.supplier_name || "General Supplier")}
                         </h3>
                         <p className="text-[11px] text-gray-500">
-                          {order.lines.some((line) => line.gst) ? "GST" : "NON-GST"}
+                          {order.tax_handling_mode === "BOTH" ? "GST / Both" : order.tax_handling_mode === "GST_ONLY" ? "GST Only" : order.lines.some((line) => line.gst) ? "GST" : "NON-GST"}
+                          {order.supplier_address ? ` · ${order.supplier_address}` : ""}
+                          {order.challan_number ? ` · Challan ${order.challan_number}` : ""}
                           {order.transport_mode === "handcart"
                             ? ` · Hand cart${order.driver_name ? ` · ${order.driver_name}` : ""}`
                             : order.transport_mode === "staff_vehicle"
@@ -1292,10 +1318,36 @@ export function PurchasesPage() {
             {/* Supplier & Header Section */}
             <section className="grid gap-4 rounded-2xl border border-gray-200/90 bg-gray-50/50 p-4.5 sm:grid-cols-2">
               <div className="sm:col-span-2">
+                <Field label="Item type">
+                  <select
+                    className={selectClass}
+                    value={itemType}
+                    onChange={(event) => {
+                      const next = event.target.value as typeof itemType
+                      setItemType(next)
+                      setDraftMaterial((current) => ({
+                        ...current,
+                        item_class: next === "FINISHED" ? current.item_class : next,
+                        scrap_source: "RAW_MATERIAL",
+                        tax_handling_mode: "GST_ONLY",
+                      }))
+                    }}
+                  >
+                    <option value="RAW_MATERIAL">Raw Material</option>
+                    <option value="PART">Part</option>
+                    <option value="SCRAP">Scrap</option>
+                    <option value="FINISHED">Finished / traded product</option>
+                  </select>
+                </Field>
                 <SearchSelect
                   label="Supplier Company"
                   options={suppliers
-                    .filter((item) => item.supply_kind !== "none")
+                    .filter((item) => {
+                      const kind = item.vendor_supply_type || (item.supply_kind === "products" ? "PART" : item.supply_kind === "both" ? "BOTH" : "RAW_MATERIAL")
+                      if (itemType === "FINISHED" || itemType === "SCRAP") return true
+                      if (itemType === "PART") return kind === "PART" || kind === "BOTH"
+                      return kind === "RAW_MATERIAL" || kind === "BOTH"
+                    })
                     .map((item) => ({ id: item.id, label: item.supplier_company_name }))}
                   value={header.supplier_id}
                   onChange={(supplier_id) => {
@@ -1477,6 +1529,7 @@ export function PurchasesPage() {
             {/* Mini-create raw material panel */}
             {panel === "material" ? (
               <section className="grid gap-3 rounded-2xl border border-gray-200 bg-white p-4.5 sm:grid-cols-2">
+                {draftMaterial.item_class === "RAW_MATERIAL" ? (
                 <Field label="Category" required>
                   <select
                     className={selectClass}
@@ -1488,6 +1541,65 @@ export function PurchasesPage() {
                     ))}
                   </select>
                 </Field>
+                ) : null}
+                {draftMaterial.item_class === "RAW_MATERIAL" ? (
+                  <>
+                    <Field label="Size">
+                      <Input value={draftMaterial.size} onChange={(event) => setDraftMaterial({ ...draftMaterial, size: event.target.value })} />
+                    </Field>
+                    <Field label="Point (Thickness)">
+                      <Input value={draftMaterial.thickness} onChange={(event) => setDraftMaterial({ ...draftMaterial, thickness: event.target.value })} />
+                    </Field>
+                  </>
+                ) : null}
+                {draftMaterial.item_class === "PART" ? (
+                  <>
+                    <label className="flex items-center gap-2 text-sm text-gray-700">
+                      <input type="checkbox" checked={draftMaterial.has_size || /khilla/i.test(draftMaterial.name)} onChange={(event) => setDraftMaterial({ ...draftMaterial, has_size: event.target.checked })} />
+                      Has size
+                    </label>
+                    {draftMaterial.has_size || /khilla/i.test(draftMaterial.name) ? (
+                      <Field label="Size">
+                        <Input value={draftMaterial.size} onChange={(event) => setDraftMaterial({ ...draftMaterial, size: event.target.value })} />
+                      </Field>
+                    ) : null}
+                  </>
+                ) : null}
+                {draftMaterial.item_class === "SCRAP" ? (
+                  <>
+                    <Field label="Scrap Type">
+                      <select
+                        className={selectClass}
+                        value={draftMaterial.scrap_source}
+                        onChange={(event) => {
+                          const scrap_source = event.target.value
+                          setDraftMaterial({
+                            ...draftMaterial,
+                            scrap_source,
+                            tax_handling_mode: scrap_source === "OPERATIONAL" ? "BOTH" : "GST_ONLY",
+                          })
+                        }}
+                      >
+                        <option value="RAW_MATERIAL">Raw Material Scrap</option>
+                        <option value="OPERATIONAL">Operational Scrap</option>
+                      </select>
+                    </Field>
+                    <Field label="Tax Mode">
+                      <select className={selectClass} value={draftMaterial.tax_handling_mode} onChange={(event) => setDraftMaterial({ ...draftMaterial, tax_handling_mode: event.target.value })}>
+                        <option value="GST_ONLY">GST Only</option>
+                        <option value="BOTH">Both</option>
+                      </select>
+                    </Field>
+                    <Field label="Parent raw material">
+                      <select className={selectClass} value={draftMaterial.parent_raw_material_id} onChange={(event) => setDraftMaterial({ ...draftMaterial, parent_raw_material_id: event.target.value })}>
+                        <option value="">None</option>
+                        {materials.filter((item) => (item.item_class ?? "RAW_MATERIAL") === "RAW_MATERIAL").map((item) => (
+                          <option key={item.id} value={item.id}>{item.name}</option>
+                        ))}
+                      </select>
+                    </Field>
+                  </>
+                ) : null}
                 <Field label="Unit of Measure" required>
                   <select
                     className={selectClass}

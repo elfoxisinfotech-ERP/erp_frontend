@@ -20,7 +20,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { canSeePrices } from "@/lib/access"
 import { api, errorMessage, peek, type Page } from "@/lib/api"
 import { useFormBusy } from "@/lib/busy"
-import { THIRD_SUB_TAB_LABEL } from "@/lib/tabPermissions"
 import { useRefreshWhenShown } from "@/lib/visible"
 import { cn } from "@/lib/utils"
 import { MaterialUseDialog } from "@/pages/MaterialRecordPage"
@@ -113,9 +112,12 @@ type Material = {
   size?: string | null
   is_remnant?: boolean
   item_class?: string
+  scrap_source?: string | null
+  tax_handling_mode?: string | null
+  parent_raw_material_id?: string | null
 }
 
-type StockTab = "RAW_MATERIAL" | "PART" | "OTHER"
+type StockTab = "RAW_MATERIAL" | "PART" | "SCRAP"
 
 type LedgerEntry = {
   date: string
@@ -152,6 +154,9 @@ const emptyForm = {
   thickness: "",
   grade: "",
   size: "",
+  scrap_source: "RAW_MATERIAL",
+  tax_handling_mode: "GST_ONLY",
+  parent_raw_material_id: "",
 }
 
 export function MaterialsPage() {
@@ -163,7 +168,8 @@ export function MaterialsPage() {
   const [units, setUnits] = useState<Named[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [params, setParams] = useSearchParams()
-  const stockTab: StockTab = params.get("class") === "PART" ? "PART" : params.get("class") === "OTHER" ? "OTHER" : "RAW_MATERIAL"
+  const stockTab: StockTab = params.get("class") === "PART" ? "PART" : params.get("class") === "SCRAP" || params.get("class") === "OTHER" ? "SCRAP" : "RAW_MATERIAL"
+  const [scrapFilter, setScrapFilter] = useState<"all" | "RAW_MATERIAL" | "OPERATIONAL">("all")
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [query, setQuery] = useState("")
   const [family, setFamily] = useState<FamilyFilter>("all")
@@ -183,17 +189,22 @@ export function MaterialsPage() {
   const [adjustQty, setAdjustQty] = useState("")
   const [adjustReason, setAdjustReason] = useState("")
   const [form, setForm] = useState(emptyForm)
+  const [parents, setParents] = useState<Named[]>([])
 
   async function load(search = query, asFilter = false, itemClass = stockTab) {
     if (asFilter) setSearching(true)
     try {
-    const [materials, unitPage, categoryPage, supplierPage] = await Promise.all([
+    const [materials, unitPage, categoryPage, supplierPage, parentPage] = await Promise.all([
       api<Page<Material>>(`/api/raw-materials/?page=1&page_size=100&q=${encodeURIComponent(search)}&item_class=${itemClass}`),
       api<Page<Named>>("/api/measurement-units?page=1&page_size=100"),
       api<Page<Category>>("/api/raw-materials/categories?page=1&page_size=100"),
       api<Page<Supplier>>("/api/suppliers?page=1&page_size=100"),
+      itemClass === "SCRAP"
+        ? api<Page<Material>>("/api/raw-materials/?page=1&page_size=500&brief=true&item_class=RAW_MATERIAL")
+        : Promise.resolve({ items: [] as Material[] }),
     ])
     setRows(materials.items)
+    setParents(parentPage.items.map((item) => ({ id: item.id, name: item.name })))
     setUnits(unitPage.items)
     setCategories(categoryPage.items)
     setSuppliers(supplierPage.items.filter((item) => item.supply_kind !== "products"))
@@ -223,15 +234,18 @@ export function MaterialsPage() {
       quantity: form.quantity,
       alert_quantity: form.alert_quantity,
       measurement_unit_id: form.measurement_unit_id,
-      category_id: form.category_id,
       supplier_id: form.supplier_id || null,
       price: form.purchase_price,
       purchase_price: form.purchase_price,
       description: form.description || null,
       thickness: metal ? form.thickness || null : null,
       grade: family === "pl" ? form.grade || null : null,
-      size: metal ? form.size || null : null,
+      size: metal || stockTab === "PART" ? form.size || null : null,
       item_class: stockTab,
+      scrap_source: stockTab === "SCRAP" ? form.scrap_source : null,
+      tax_handling_mode: stockTab === "SCRAP" ? form.tax_handling_mode : null,
+      parent_raw_material_id: stockTab === "SCRAP" && form.parent_raw_material_id ? form.parent_raw_material_id : null,
+      category_id: stockTab === "SCRAP" ? form.category_id || null : form.category_id,
     }
   }
 
@@ -309,6 +323,9 @@ export function MaterialsPage() {
       thickness: row.thickness ?? "",
       grade: row.grade ?? "",
       size: row.size ?? "",
+      scrap_source: row.scrap_source ?? "RAW_MATERIAL",
+      tax_handling_mode: row.tax_handling_mode ?? "GST_ONLY",
+      parent_raw_material_id: row.parent_raw_material_id ?? "",
     })
     setEditing(row)
   }
@@ -325,17 +342,18 @@ export function MaterialsPage() {
   const pool = rows
   const subChoices = stockTab === "RAW_MATERIAL" ? subsFor(categories, family).filter((item) => pool.some((row) => row.category_id === item.id)) : []
   const stockRows = pool.filter((row) => {
+    if (stockTab === "SCRAP" && scrapFilter !== "all" && row.scrap_source !== scrapFilter) return false
     if (stockTab !== "RAW_MATERIAL") return true
     if (family !== "all" && bucketOf(categories, row.category_id) !== family) return false
     if (subsOn.length > 0 && !subsOn.includes(row.category_id ?? "")) return false
     return true
   })
-  const addLabel = stockTab === "PART" ? "Add Part" : stockTab === "OTHER" ? `Add ${THIRD_SUB_TAB_LABEL}` : "Add Raw Material"
+  const addLabel = stockTab === "PART" ? "Add Part" : stockTab === "SCRAP" ? "Add Scrap" : "Add Raw Material"
   const emptyCopy =
     stockTab === "PART"
       ? "No parts recorded yet. Add a part to start this list."
-      : stockTab === "OTHER"
-        ? `No ${THIRD_SUB_TAB_LABEL.toLowerCase()} items recorded yet. Add an item to start this list.`
+      : stockTab === "SCRAP"
+        ? "No scrap items recorded yet. Add scrap here or from Purchase."
         : "No raw materials match the query."
 
   function pickFamily(next: FamilyFilter) {
@@ -420,11 +438,13 @@ export function MaterialsPage() {
                 </DialogHeader>
                 <MaterialForm
                   key="create"
+                  stockTab={stockTab}
                   form={form}
                   setForm={setForm}
                   units={units}
                   categories={categories}
                   suppliers={suppliers}
+                  parents={parents}
                   prices={prices}
                   submitLabel="Save Material to Inventory"
                   onSubmit={create}
@@ -439,29 +459,27 @@ export function MaterialsPage() {
         }
       />
 
-      <div className="flex flex-wrap gap-2">
-        {([
-          { id: "RAW_MATERIAL" as const, label: "Raw Materials" },
-          { id: "PART" as const, label: "Parts" },
-          { id: "OTHER" as const, label: THIRD_SUB_TAB_LABEL },
-        ]).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className={cn(
-              "h-10 rounded-md px-3 text-sm font-medium",
-              stockTab === item.id ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)]",
-            )}
-            onClick={() => {
-              setFamily("all")
-              setSubsOn([])
-              setParams(item.id === "RAW_MATERIAL" ? {} : { class: item.id })
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {stockTab === "SCRAP" ? (
+        <div className="flex flex-wrap gap-2">
+          {([
+            ["all", "All scrap"],
+            ["RAW_MATERIAL", "Raw Material Scrap"],
+            ["OPERATIONAL", "Operational Scrap"],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={cn(
+                "h-10 rounded-md px-3 text-sm font-medium",
+                scrapFilter === id ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)]",
+              )}
+              onClick={() => setScrapFilter(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {stockTab === "RAW_MATERIAL" ? (
       <div className="flex flex-wrap items-center gap-3">
@@ -586,6 +604,12 @@ export function MaterialsPage() {
                           <p className="text-xs font-normal text-gray-500">{[row.thickness, row.grade, row.size].filter(Boolean).join(" · ")}</p>
                         ) : null}
                         {row.description ? <p className="text-xs font-normal text-gray-500">{row.description}</p> : null}
+                        {row.item_class === "SCRAP" ? (
+                          <p className="text-xs font-normal text-gray-500">
+                            {row.scrap_source === "OPERATIONAL" ? "Operational Scrap" : "Raw Material Scrap"}
+                            {row.tax_handling_mode ? ` · ${row.tax_handling_mode === "BOTH" ? "GST / Both" : "GST Only"}` : ""}
+                          </p>
+                        ) : null}
                       </div>
                     </TableCell>
                     <TableCell className="text-center text-gray-600">{parentCategory(categories, row.category_id)?.name ?? "—"}</TableCell>
@@ -652,11 +676,13 @@ export function MaterialsPage() {
           </DialogHeader>
           <MaterialForm
             key={editing?.id ?? "edit"}
+            stockTab={stockTab}
             form={form}
             setForm={setForm}
             units={units}
             categories={categories}
             suppliers={suppliers}
+            parents={parents}
             prices={prices}
             submitLabel="Save changes"
             onSubmit={saveEdit}
@@ -803,11 +829,13 @@ function MaterialLedgerDialog({ materialId, onClose }: { materialId: string | nu
 }
 
 function MaterialForm({
+  stockTab,
   form,
   setForm,
   units,
   categories,
   suppliers,
+  parents,
   prices,
   submitLabel,
   onSubmit,
@@ -816,11 +844,13 @@ function MaterialForm({
   onCreateCategory,
   counted,
 }: {
+  stockTab: StockTab
   form: typeof emptyForm
   setForm: (value: typeof emptyForm) => void
   units: Named[]
   categories: Category[]
   suppliers: Supplier[]
+  parents: Named[]
   prices: boolean
   submitLabel: string
   onSubmit: (event: FormEvent) => void
@@ -845,10 +875,45 @@ function MaterialForm({
           onChange={(event) => setForm({ ...form, name: event.target.value })}
         />
       </Field>
-      <Field label="Category" required className="sm:col-span-2">
+      {stockTab === "SCRAP" ? (
+        <>
+          <Field label="Scrap Type" required>
+            <select
+              className={selectClass}
+              value={form.scrap_source}
+              onChange={(event) => {
+                const scrap_source = event.target.value
+                setForm({
+                  ...form,
+                  scrap_source,
+                  tax_handling_mode: scrap_source === "OPERATIONAL" ? "BOTH" : "GST_ONLY",
+                })
+              }}
+            >
+              <option value="RAW_MATERIAL">Raw Material Scrap</option>
+              <option value="OPERATIONAL">Operational Scrap</option>
+            </select>
+          </Field>
+          <Field label="Tax Mode">
+            <select className={selectClass} value={form.tax_handling_mode} onChange={(event) => setForm({ ...form, tax_handling_mode: event.target.value })}>
+              <option value="GST_ONLY">GST Only</option>
+              <option value="BOTH">Both</option>
+            </select>
+          </Field>
+          <Field label="Parent raw material">
+            <select className={selectClass} value={form.parent_raw_material_id} onChange={(event) => setForm({ ...form, parent_raw_material_id: event.target.value })}>
+              <option value="">None</option>
+              {parents.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select>
+          </Field>
+        </>
+      ) : null}
+      <Field label="Category" required={stockTab !== "SCRAP"} className="sm:col-span-2">
         <select
           className={selectClass}
-          required
+          required={stockTab !== "SCRAP"}
           value={form.category_id}
           onChange={(event) => setForm({ ...form, category_id: event.target.value, grade: "" })}
         >
@@ -917,13 +982,18 @@ function MaterialForm({
       </Field>
       {metal ? (
         <>
-          <Field label="Thickness">
+          <Field label="Point (Thickness)">
             <Input value={form.thickness} onChange={(event) => setForm({ ...form, thickness: event.target.value })} placeholder="Optional" />
           </Field>
           <Field label="Size">
             <Input value={form.size} onChange={(event) => setForm({ ...form, size: event.target.value })} placeholder="Optional" />
           </Field>
         </>
+      ) : null}
+      {stockTab === "PART" ? (
+        <Field label="Size" hint="Used for Khilla and other sized parts">
+          <Input value={form.size} onChange={(event) => setForm({ ...form, size: event.target.value })} placeholder="Optional" />
+        </Field>
       ) : null}
       {family === "pl" ? (
         <Field label="Grade" className="sm:col-span-2">

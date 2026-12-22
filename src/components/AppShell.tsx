@@ -7,7 +7,8 @@ import { AccessNoticeDialog } from "@/components/AccessNoticeDialog"
 import { DemoWatermark } from "@/components/DemoWatermark"
 import { api, prefetch } from "@/lib/api"
 import { isDemo } from "@/lib/demo"
-import { NAV, type NavItem } from "@/lib/nav"
+import { NAV, navChildActive, type NavItem } from "@/lib/nav"
+import { canViewTab } from "@/lib/tabPermissions"
 import { PageChromeProvider, usePageChrome } from "@/lib/page-chrome"
 import { roleLabel } from "@/lib/roles"
 import { cn } from "@/lib/utils"
@@ -58,21 +59,25 @@ function NavBranch({
   item,
   collapsed,
   pathname,
+  search,
   onNavigate,
 }: {
   item: NavItem
   collapsed: boolean
   pathname: string
+  search: string
   onNavigate: () => void
 }) {
   const Icon = item.icon
-  const childActive = item.children?.some((child) => pathname === child.to || pathname.startsWith(`${child.to}/`)) ?? false
+  const { user } = useAuth()
+  const children = item.children?.filter((child) => !child.tab || canViewTab(user, child.tab)) ?? []
+  const childActive = children.some((child) => navChildActive(pathname, search, child.to))
   const [open, setOpen] = useState(childActive)
   useEffect(() => {
     if (childActive) setOpen(true)
   }, [childActive])
 
-  if (!item.children?.length) {
+  if (!children.length) {
     return (
       <NavLink
         to={item.to}
@@ -109,7 +114,7 @@ function NavBranch({
     <div>
       {collapsed ? (
         <NavLink
-          to={item.children[0].to}
+          to={children[0].to}
           title={item.label}
           onClick={onNavigate}
           className={() => cn(
@@ -141,19 +146,22 @@ function NavBranch({
       )}
       {!collapsed && open ? (
         <div className="mt-1 space-y-1 pl-8">
-          {item.children.map((child) => (
+          {children.map((child) => {
+            const active = navChildActive(pathname, search, child.to)
+            return (
             <NavLink
               key={child.to}
               to={child.to}
               onClick={onNavigate}
-              className={({ isActive }) => cn(
+              className={() => cn(
                 "block rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors",
-                isActive ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "text-[var(--ink-muted)] hover:bg-[var(--hover)]"
+                active ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "text-[var(--ink-muted)] hover:bg-[var(--hover)]"
               )}
             >
               {child.label}
             </NavLink>
-          ))}
+            )
+          })}
         </div>
       ) : null}
     </div>
@@ -403,6 +411,7 @@ export function AppShell() {
                     item={item}
                     collapsed={collapsed}
                     pathname={location.pathname}
+                    search={location.search}
                     onNavigate={() => setMobileOpen(false)}
                   />
                 ))}

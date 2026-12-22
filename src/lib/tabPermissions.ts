@@ -8,7 +8,8 @@ export const TAB_PERMISSION_REGISTRY = {
   products: "Products Catalog",
   materials: "Raw Materials",
   purchases: "Purchase Orders",
-  sales: "Sales & Dispatch",
+  sales: "Sales",
+  dispatch: "Dispatch",
   customers: "Customer Clients",
   suppliers: "Supplier Vendors",
   accountant: "Approval Queue",
@@ -36,6 +37,7 @@ const ACCOUNTANT_TABS: TabKey[] = [
   "materials",
   "purchases",
   "sales",
+  "dispatch",
   "customers",
   "suppliers",
   "accountant",
@@ -72,8 +74,13 @@ export function roleTabDefaults(roleName: string | null | undefined): TabPermiss
 export function normalizeTabMap(raw: Partial<Record<string, Partial<TabAccess>>> | null | undefined, roleName?: string | null): TabPermissionMap {
   const next = roleTabDefaults(roleName)
   if (!raw) return next
+  const source = { ...(raw as Partial<Record<string, Partial<TabAccess>>> & { sales_dispatch?: Partial<TabAccess> }) }
+  if (!source.dispatch && (source.sales || source.sales_dispatch)) {
+    source.dispatch = source.sales ?? source.sales_dispatch
+  }
+  if (!source.sales && source.sales_dispatch) source.sales = source.sales_dispatch
   for (const key of TAB_KEYS) {
-    const entry = raw[key]
+    const entry = source[key]
     if (!entry) continue
     const edit = Boolean(entry.edit)
     const view = Boolean(entry.view) || edit
@@ -102,4 +109,4 @@ export function canEditTab(
 }
 
 // TODO: confirm 3rd sub-tab name from Deepak's handwritten note
-export const THIRD_SUB_TAB_LABEL = "Other / Misc"
+export const THIRD_SUB_TAB_LABEL = "Scrap"

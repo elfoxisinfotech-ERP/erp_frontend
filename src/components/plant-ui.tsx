@@ -65,9 +65,9 @@ export function PageTitle({
   const root = useRef<HTMLDivElement>(null)
   const guideBox = useRef<HTMLDivElement>(null)
   const [guideOpen, setGuideOpen] = useState(false)
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const chrome = usePageChrome()
-  const nav = navForPath(pathname)
+  const nav = navForPath(pathname, search)
   const trail = pageTrail(crumbs, title, nav, pathname)
   const current = trail[trail.length - 1]?.label || title
   const parent = trail.length > 1 ? trail[trail.length - 2] : undefined
@@ -257,6 +257,7 @@ export function StatusBadge({
     paid: "tone tone-emerald",
     verified: "tone tone-emerald",
     delivered: "tone tone-emerald",
+    payment_complete: "tone tone-emerald",
     normal: "tone tone-emerald",
     active: "tone tone-emerald",
     running: "tone tone-blue",

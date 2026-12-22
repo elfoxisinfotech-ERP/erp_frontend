@@ -32,6 +32,8 @@ type Supplier = {
   state?: string
   payment_terms?: string | null
   supply_kind: "materials" | "products" | "both"
+  vendor_supply_type?: "RAW_MATERIAL" | "PART" | "BOTH"
+  tax_handling_mode?: "GST_ONLY" | "NON_GST" | "BOTH"
   raw_material_ids: string[]
   product_ids: string[]
 }
@@ -46,6 +48,8 @@ const emptyForm = {
   state: "",
   payment_terms: "",
   supply_kind: "both" as Supplier["supply_kind"],
+  vendor_supply_type: "BOTH" as "RAW_MATERIAL" | "PART" | "BOTH",
+  tax_handling_mode: "GST_ONLY" as "GST_ONLY" | "NON_GST" | "BOTH",
   raw_material_ids: [] as string[],
   product_ids: [] as string[],
 }
@@ -75,6 +79,8 @@ export function SuppliersPage() {
   const [draftProduct, setDraftProduct] = useState({ product_name: "", sku_number: "", category_id: "", measurement_unit_id: "" })
   const { busy, guard } = useFormBusy()
   const [focus, setFocus] = useState<string | null>(null)
+  const [vendorTab, setVendorTab] = useState<"RAW_MATERIAL" | "PART">("RAW_MATERIAL")
+  const [taxFilter, setTaxFilter] = useState<"all" | "GST_ONLY" | "NON_GST" | "BOTH">("all")
   const [orders, setOrders] = useState<{ id: string; supplier_id: string | null; status: string; updated_at?: string | null }[]>([])
 
   async function load() {
@@ -132,6 +138,8 @@ export function SuppliersPage() {
       state: row.state ?? "",
       payment_terms: row.payment_terms ?? "",
       supply_kind: row.supply_kind,
+      vendor_supply_type: row.vendor_supply_type ?? (row.supply_kind === "products" ? "PART" : row.supply_kind === "materials" ? "RAW_MATERIAL" : "BOTH"),
+      tax_handling_mode: row.tax_handling_mode ?? "GST_ONLY",
       raw_material_ids: row.raw_material_ids,
       product_ids: row.product_ids,
     })
@@ -248,6 +256,11 @@ export function SuppliersPage() {
 
   const materialOptions = materials.map((item) => ({ id: item.id, label: item.name }))
   const productOptions = products.map((item) => ({ id: item.id, label: item.product_name }))
+  const visibleVendors = rows.filter((row) => {
+    const kind = row.vendor_supply_type ?? (row.supply_kind === "products" ? "PART" : row.supply_kind === "materials" ? "RAW_MATERIAL" : "BOTH")
+    const tax = row.tax_handling_mode ?? "GST_ONLY"
+    return (kind === vendorTab || kind === "BOTH") && (taxFilter === "all" || tax === taxFilter)
+  })
 
   return (
     <div className="space-y-6">
@@ -311,6 +324,34 @@ export function SuppliersPage() {
                 </Field>
                 <Field label="GSTIN Number">
                   <Input value={form.gst_number} onChange={(event) => setForm({ ...form, gst_number: event.target.value })} />
+                </Field>
+                <Field label="Supply Type" required>
+                  <select
+                    className={selectClass}
+                    value={form.vendor_supply_type}
+                    onChange={(event) => {
+                      const vendor_supply_type = event.target.value as "RAW_MATERIAL" | "PART" | "BOTH"
+                      const supply_kind = vendor_supply_type === "PART" ? "products" : vendor_supply_type === "RAW_MATERIAL" ? "materials" : "both"
+                      setForm({
+                        ...form,
+                        vendor_supply_type,
+                        supply_kind,
+                        raw_material_ids: supply_kind === "products" ? [] : form.raw_material_ids,
+                        product_ids: supply_kind === "materials" ? [] : form.product_ids,
+                      })
+                    }}
+                  >
+                    <option value="RAW_MATERIAL">Raw Material</option>
+                    <option value="PART">Part</option>
+                    <option value="BOTH">Both</option>
+                  </select>
+                </Field>
+                <Field label="Tax Mode" required>
+                  <select className={selectClass} value={form.tax_handling_mode} onChange={(event) => setForm({ ...form, tax_handling_mode: event.target.value as "GST_ONLY" | "NON_GST" | "BOTH" })}>
+                    <option value="GST_ONLY">GST</option>
+                    <option value="NON_GST">Non-GST</option>
+                    <option value="BOTH">Both</option>
+                  </select>
                 </Field>
                 <Field label="What this supplier sells" required className="sm:col-span-2">
                   <select className={selectClass} value={form.supply_kind} onChange={(event) => setKind(event.target.value as Supplier["supply_kind"])}>
@@ -435,6 +476,35 @@ export function SuppliersPage() {
 
       {error ? <Notice variant="error">{error}</Notice> : null}
 
+      <div className="flex flex-wrap gap-2">
+        {([
+          ["RAW_MATERIAL", "Raw Material Vendors"],
+          ["PART", "Part Vendors"],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`h-10 rounded-md px-3 text-sm font-medium ${vendorTab === id ? "bg-[var(--scheme-soft)] text-[var(--scheme)]" : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-muted)]"}`}
+            onClick={() => setVendorTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <Field label="GST">
+        <select
+          className="h-10 rounded-md border border-[var(--line)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)]"
+          value={taxFilter}
+          onChange={(event) => setTaxFilter(event.target.value as typeof taxFilter)}
+        >
+          <option value="all">All</option>
+          <option value="GST_ONLY">GST</option>
+          <option value="NON_GST">Non-GST</option>
+          <option value="BOTH">Both</option>
+        </select>
+      </Field>
+
       {!loading ? (
 
       <div className="overflow-hidden rounded-2xl border border-gray-200/90 bg-white shadow-xs">
@@ -453,18 +523,24 @@ export function SuppliersPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.length === 0 ? (
+              {visibleVendors.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={5} className="py-8 text-center text-xs text-gray-500">
-                    No suppliers registered yet.
+                    {rows.length === 0 ? "No suppliers registered yet." : "No vendors match this view."}
                   </TableCell>
                 </TableRow>
               ) : (
-                rows.map((row) => (
-                  <TableRow key={row.id} className="border-gray-100 hover:bg-gray-50/80">
+                visibleVendors.map((row) => {
+                  const tax = row.tax_handling_mode ?? "GST_ONLY"
+                  const taxLabel = tax === "BOTH" ? "Both" : tax === "NON_GST" ? "Non-GST" : "GST"
+                  const taxTag = tax === "BOTH" ? "bg-blue-600/15 text-blue-700" : tax === "NON_GST" ? "bg-orange-500/15 text-orange-700" : "bg-green-600/15 text-green-700"
+                  const rowHue = tax === "BOTH" ? "bg-blue-500/10" : tax === "NON_GST" ? "bg-orange-500/10" : "bg-green-500/10"
+                  return (
+                  <TableRow key={row.id} className={`border-gray-100 hover:bg-gray-50/80 ${rowHue}`}>
                     <TableCell className="font-semibold text-gray-900">
                       <div>
                         <button type="button" className="text-left hover:underline" onClick={() => setFocus(row.id)}>{row.supplier_company_name}</button>
+                        <span className={`ml-2 inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${taxTag}`}>{taxLabel}</span>
                         <p className="text-xs font-normal text-gray-500">{row.address}</p>
                       </div>
                     </TableCell>
@@ -485,6 +561,7 @@ export function SuppliersPage() {
                       <p className="font-semibold capitalize text-gray-900">
                         {row.supply_kind === "both" ? "Materials and products" : row.supply_kind === "materials" ? "Raw materials" : "Products"}
                       </p>
+                      <p>{(row.vendor_supply_type ?? "BOTH") === "BOTH" ? "Raw Material and Part" : row.vendor_supply_type === "PART" ? "Part" : "Raw Material"}</p>
                       {row.supply_kind !== "products" ? <p>Materials: {labels(row.raw_material_ids, materialOptions)}</p> : null}
                       {row.supply_kind !== "materials" ? <p>Products: {labels(row.product_ids, productOptions)}</p> : null}
                       {row.gst_number ? <p className="mt-1 font-mono text-green-700 font-medium">{row.gst_number}</p> : null}
@@ -498,7 +575,8 @@ export function SuppliersPage() {
                       </TabWrite>
                     </TableCell>
                   </TableRow>
-                ))
+                  )
+                })
               )}
             </TableBody>
           </Table>
